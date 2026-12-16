@@ -42,79 +42,14 @@ void SofarWebServer::begin() {
     // ~1.5 kB String per poll churned the heap for as long as a tab was open.
     _server.on("/json", [this]() {
         JsonDocument doc;
-        fillStateJson(doc, _inv, _bs, _ctrl, linkStatusNow(_mqtt.connected()));
+        fillStateJson(doc, _inv, _bs, _ctrl, linkStatusNow(_mqtt.connected(), _cfg.battCapWh()));
         sendJson(doc);
     });
 
-    _server.on("/settings", [this]() {
-        JsonDocument doc;
-        doc["mqtthost"]   = _cfg.mqttHost();
-        doc["mqttport"]   = _cfg.mqttPort();
-        doc["mqttuser"]   = _cfg.mqttUser();
-        doc["mqttpass"]   = _cfg.mqttPass();
-        doc["deviceName"]    = _cfg.name();
-        doc["serialNumber"]  = _inv.serialNumber();
-        doc["firmware"]      = FW_VERSION;
-        doc["touch_cal"]     = _disp.touchCal().valid;
-        doc["bsDelta"]       = _bs.minDelta();
-        doc["bsMaxPower"]    = _bs.maxPower();
-        doc["passiveTimeoutS"] = _inv.passiveTimeoutS();
-        doc["timeoutAction"]   = _inv.timeoutAction();
-        doc["keepaliveS"]      = _inv.keepaliveMs() / 1000;
-        doc["idleLapseMin"]  = _bs.idleLapseMs() / 60000;
-        sendJson(doc);
-    });
-
-    _server.on("/command", [this]() {
-        bool any = false;
-        if (_server.hasArg("mqtthost"))   { _cfg.setMqttHost(_server.arg("mqtthost").c_str()); any = true; }
-        if (_server.hasArg("mqttport"))   { _cfg.setMqttPort(_server.arg("mqttport").c_str()); any = true; }
-        if (_server.hasArg("mqttuser"))   { _cfg.setMqttUser(_server.arg("mqttuser").c_str()); any = true; }
-        if (_server.hasArg("mqttpass"))   { _cfg.setMqttPass(_server.arg("mqttpass").c_str()); any = true; }
-        if (_server.hasArg("deviceName")) { _cfg.setName(_server.arg("deviceName").c_str());   any = true; }
-        if (!any) { _server.send(400, "text/plain", "no parameters"); return; }
-        _cfg.save();   // commits to flash only if a value actually changed
-        _server.send(200, "text/plain", "OK");
-        delay(500);
-        ESP.reset();
-    });
-
-    // Same keys and parser as MQTT "<device>/set/<key>": /api/<key>?v=<value>
-    static const char* const CONTROL_KEYS[] = { "battery_save", "mode", "charge", "auto" };
-    for (const char* key : CONTROL_KEYS) {
-        char path[24];
-        snprintf(path, sizeof(path), "/api/%s", key);
-        _server.on(path, [this, key]() {
-            Command cmd;
-            String v = _server.arg("v");
-            if (!parseCommand(key, v.c_str(), cmd)) {
-                _server.send(400, "text/plain", "invalid value");
-                return;
-            }
-            _ctrl.apply(cmd);
-            JsonDocument doc;
-            doc["mode"]         = _ctrl.modeName();
-            doc["battery_save"] = _ctrl.saverActive();
-            doc["charge_power"] = _ctrl.chargePower();
-            doc["auto_limit"]   = _ctrl.autoLimit();
-            sendJson(doc);
-        });
-    }
-
-    // applies immediately, no reboot; save() commits only on real changes
-    _server.on("/api/tuning", [this]() {
-        bool any = false;
-        if (_server.hasArg("delta"))     { _bs.setMinDelta(_server.arg("delta").toInt());                _cfg.setBsaveDelta(_bs.minDelta());       any = true; }
-        if (_server.hasArg("maxpower"))  { _bs.setMaxPower(_server.arg("maxpower").toInt());             _cfg.setBsaveMaxPower(_bs.maxPower());    any = true; }
-        if (_server.hasArg("lapse"))     { _bs.setIdleLapse(_server.arg("lapse").toInt() * 60000UL);     _cfg.setIdleLapseMs(_bs.idleLapseMs());   any = true; }
-        if (any) _cfg.save();
-        JsonDocument doc;
-        doc["bsDelta"]      = _bs.minDelta();
-        doc["bsMaxPower"]   = _bs.maxPower();
-        doc["keepaliveS"]   = _inv.keepaliveMs() / 1000;
-        doc["idleLapseMin"] = _bs.idleLapseMs() / 60000;
-        sendJson(doc);
-    });
+    _server.on("/settings",   [this]() { handleSettings(); });
+    _server.on("/command",    [this]() { handleCommand(); });
+    registerControlRoutes();
+    _server.on("/api/tuning", [this]() { handleTuning(); });
 
     // Starts the on-screen wizard; the result is persisted by the callback
     // Display was given in setup(), so nothing to do here but kick it off.
@@ -124,23 +59,7 @@ void SofarWebServer::begin() {
                      "{\"status\":\"ok\",\"message\":\"tap the 3 crosshairs on the LCD\"}");
     });
 
-    // Chunked from the ring buffer: the web UI polls this every 5 s, and a
-    // 2 kB String per poll fragmented the heap over long uptimes.
-    _server.on("/log", [this]() {
-        _server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-        _server.send(200, "text/plain", "");
-        char chunk[129];
-        unsigned int col = 0, e = appLog.end();
-        for (unsigned int i = 0; i < e; i++) {
-            chunk[col++] = appLog.at(i);
-            if (col < sizeof(chunk) - 1) continue;
-            chunk[col] = '\0';
-            _server.sendContent(chunk);
-            col = 0;
-        }
-        if (col > 0) { chunk[col] = '\0'; _server.sendContent(chunk); }
-        _server.sendContent("");
-    });
+    _server.on("/log", [this]() { handleLog(); });
 
     // Firmware upload: POST a .bin built by CI (or `pio run`) here.
     _server.on("/api/upload", HTTP_POST,
@@ -159,6 +78,172 @@ void SofarWebServer::begin() {
         [this]() { handleFirmwareUpload(); });
 
     _server.begin();
+}
+
+void SofarWebServer::handleSettings() {
+    JsonDocument doc;
+    doc["mqtthost"]        = _cfg.mqttHost();
+    doc["mqttport"]        = _cfg.mqttPort();
+    doc["mqttuser"]        = _cfg.mqttUser();
+    doc["mqttpass"]        = _cfg.mqttPass();
+    doc["deviceName"]      = _cfg.name();
+    doc["serialNumber"]    = _inv.serialNumber();
+    doc["firmware"]        = FW_VERSION;
+    doc["touch_cal"]       = _disp.touchCal().valid;
+    doc["bsDelta"]         = _bs.minDelta();
+    doc["bsMaxPower"]      = _bs.maxPower();
+    doc["bsSocMin"]        = _bs.socMin();
+    doc["bsSocMax"]        = _bs.socMax();
+    doc["bsTopupW"]        = _bs.topupPower();
+    doc["battCapWh"]       = _cfg.battCapWh();
+    doc["passiveTimeoutS"] = _inv.passiveTimeoutS();
+    doc["timeoutAction"]   = _inv.timeoutAction();
+    doc["keepaliveS"]      = _inv.keepaliveMs() / 1000;
+    doc["idleLapseMin"]    = _bs.idleLapseMs() / 60000;
+    sendJson(doc);
+}
+
+void SofarWebServer::handleCommand() {
+    bool any = false;
+    if (_server.hasArg("mqtthost"))   { _cfg.setMqttHost(_server.arg("mqtthost").c_str()); any = true; }
+    if (_server.hasArg("mqttport"))   { _cfg.setMqttPort(_server.arg("mqttport").c_str()); any = true; }
+    if (_server.hasArg("mqttuser"))   { _cfg.setMqttUser(_server.arg("mqttuser").c_str()); any = true; }
+    if (_server.hasArg("mqttpass"))   { _cfg.setMqttPass(_server.arg("mqttpass").c_str()); any = true; }
+    if (_server.hasArg("deviceName")) { _cfg.setName(_server.arg("deviceName").c_str());   any = true; }
+    if (!any) { _server.send(400, "text/plain", "no parameters"); return; }
+    _cfg.save();   // commits to flash only if a value actually changed
+    _server.send(200, "text/plain", "OK");
+    delay(500);
+    ESP.reset();
+}
+
+void SofarWebServer::registerControlRoutes() {
+    // Same keys and parser as MQTT "<device>/set/<key>": /api/<key>?v=<value>
+    static const char* const CONTROL_KEYS[] = {
+        "battery_save", "mode", "charge", "auto", "standby",
+        "soc_min", "soc_max", "topup_power"
+    };
+    for (const char* key : CONTROL_KEYS) {
+        char path[24];
+        snprintf(path, sizeof(path), "/api/%s", key);
+        _server.on(path, [this, key]() {
+            Command cmd;
+            String v = _server.arg("v");
+            if (!parseCommand(key, v.c_str(), cmd)) {
+                _server.send(400, "text/plain", "invalid value");
+                return;
+            }
+            _ctrl.apply(cmd);
+            JsonDocument doc;
+            doc["mode"]          = _ctrl.modeName();
+            doc["battery_save"]  = _ctrl.saverActive();
+            doc["charge_power"]  = _ctrl.chargePower();
+            doc["auto_limit"]    = _ctrl.autoLimit();
+            doc["bsave_soc_min"] = _bs.socMin();
+            doc["bsave_soc_max"] = _bs.socMax();
+            doc["bsave_topup_w"] = _bs.topupPower();
+            sendJson(doc);
+        });
+    }
+}
+
+// applies immediately, no reboot; save() commits only on real changes
+void SofarWebServer::handleTuning() {
+    bool any = false;
+    int32_t v = 0;
+    if (_server.hasArg("delta")) {
+        if (!cmdParseInt(_server.arg("delta").c_str(), BSAVE_DELTA_MIN, BSAVE_DELTA_MAX, v)) {
+            _server.send(400, "text/plain", "invalid delta");
+            return;
+        }
+        _bs.setMinDelta(v);
+        _cfg.setBsaveDelta(_bs.minDelta());
+        any = true;
+    }
+    if (_server.hasArg("maxpower")) {
+        if (!cmdParseInt(_server.arg("maxpower").c_str(), 0, BSAVE_MAX_POWER, v)) {
+            _server.send(400, "text/plain", "invalid maxpower");
+            return;
+        }
+        _bs.setMaxPower(v);
+        _cfg.setBsaveMaxPower(_bs.maxPower());
+        any = true;
+    }
+    if (_server.hasArg("lapse")) {
+        constexpr int32_t LAPSE_MIN = (int32_t)(BSAVE_LAPSE_MIN_MS / 60000UL);
+        constexpr int32_t LAPSE_MAX = (int32_t)(BSAVE_LAPSE_MAX_MS / 60000UL);
+        if (!cmdParseInt(_server.arg("lapse").c_str(), LAPSE_MIN, LAPSE_MAX, v)) {
+            _server.send(400, "text/plain", "invalid lapse");
+            return;
+        }
+        _bs.setIdleLapse((uint32_t)v * 60000UL);
+        _cfg.setIdleLapseMs(_bs.idleLapseMs());
+        any = true;
+    }
+    if (_server.hasArg("socmin") || _server.hasArg("socmax")) {
+        int32_t lo = _bs.socMin();
+        int32_t hi = _bs.socMax();
+        if (_server.hasArg("socmin") &&
+            !cmdParseInt(_server.arg("socmin").c_str(), 0, BSAVE_SOC_MIN_MAX, lo)) {
+            _server.send(400, "text/plain", "invalid socmin");
+            return;
+        }
+        if (_server.hasArg("socmax") &&
+            !cmdParseInt(_server.arg("socmax").c_str(), BSAVE_SOC_HYST_MIN, 100, hi)) {
+            _server.send(400, "text/plain", "invalid socmax");
+            return;
+        }
+        _bs.setSocRange((uint8_t)lo, (uint8_t)hi);
+        _cfg.setBsaveSocMin(_bs.socMin());
+        _cfg.setBsaveSocMax(_bs.socMax());
+        any = true;
+    }
+    if (_server.hasArg("topup")) {
+        if (!cmdParseInt(_server.arg("topup").c_str(), 0, BSAVE_MAX_POWER, v)) {
+            _server.send(400, "text/plain", "invalid topup");
+            return;
+        }
+        _bs.setTopupPower(v);
+        _cfg.setBsaveTopupW(_bs.topupPower());
+        any = true;
+    }
+    if (_server.hasArg("capwh")) {
+        if (!cmdParseInt(_server.arg("capwh").c_str(), 0, BATT_CAP_WH_MAX, v)) {
+            _server.send(400, "text/plain", "invalid capwh");
+            return;
+        }
+        _cfg.setBattCapWh((uint32_t)v);
+        any = true;
+    }
+    if (any) _cfg.save();
+    JsonDocument doc;
+    doc["bsDelta"]      = _bs.minDelta();
+    doc["bsMaxPower"]   = _bs.maxPower();
+    doc["bsSocMin"]     = _bs.socMin();
+    doc["bsSocMax"]     = _bs.socMax();
+    doc["bsTopupW"]     = _bs.topupPower();
+    doc["battCapWh"]    = _cfg.battCapWh();
+    doc["keepaliveS"]   = _inv.keepaliveMs() / 1000;
+    doc["idleLapseMin"] = _bs.idleLapseMs() / 60000;
+    sendJson(doc);
+}
+
+// Chunked from the ring buffer: the web UI polls this every 5 s, and a
+// 2 kB String per poll fragmented the heap over long uptimes.
+void SofarWebServer::handleLog() {
+    _server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    _server.send(200, "text/plain", "");
+    char chunk[129];
+    unsigned int col = 0, e = appLog.end();
+    for (unsigned int i = 0; i < e; i++) {
+        chunk[col++] = appLog.at(i);
+        if (col < sizeof(chunk) - 1) continue;
+        chunk[col] = '\0';
+        _server.sendContent(chunk);
+        col = 0;
+    }
+    if (col > 0) { chunk[col] = '\0'; _server.sendContent(chunk); }
+    _server.sendContent("");
 }
 
 void SofarWebServer::handleFirmwareUpload() {

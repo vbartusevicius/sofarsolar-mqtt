@@ -28,6 +28,11 @@ private:
     ModeController&  _ctrl;
     Display&         _disp;
 
+    void registerControlRoutes();
+    void handleSettings();
+    void handleCommand();
+    void handleTuning();
+    void handleLog();
     void handleFirmwareUpload();
     void sendJson(const JsonDocument& doc);
 };

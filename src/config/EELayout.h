@@ -29,7 +29,11 @@
 #define EE_MODE_LEN        16
 #define EE_CHARGE_POWER   248
 #define EE_AUTO_LIMIT     252
-#define EE_END            256
+#define EE_SOC_MIN        256
+#define EE_SOC_MAX        260
+#define EE_TOPUP_POWER    264
+#define EE_BATT_CAP_WH    268
+#define EE_END            272
 
 static_assert(EE_NAME  >= EE_MAGIC + 1,              "EE_NAME overlaps EE_MAGIC");
 static_assert(EE_HOST  >= EE_NAME + EE_NAME_LEN,     "EE_HOST overlaps EE_NAME");
@@ -45,7 +49,11 @@ static_assert(EE_TOUCH_CAL     >= EE_IDLE_LAPSE_MS + 4, "EE_TOUCH_CAL overlaps")
 static_assert(EE_MODE          >= EE_TOUCH_CAL + EE_TOUCH_CAL_LEN, "EE_MODE overlaps");
 static_assert(EE_CHARGE_POWER  >= EE_MODE + EE_MODE_LEN, "EE_CHARGE_POWER overlaps");
 static_assert(EE_AUTO_LIMIT    >= EE_CHARGE_POWER + 4,  "EE_AUTO_LIMIT overlaps");
-static_assert(EE_END           >= EE_AUTO_LIMIT + 4,    "EE_END too small");
+static_assert(EE_SOC_MIN       >= EE_AUTO_LIMIT + 4,    "EE_SOC_MIN overlaps");
+static_assert(EE_SOC_MAX       >= EE_SOC_MIN + 4,       "EE_SOC_MAX overlaps");
+static_assert(EE_TOPUP_POWER   >= EE_SOC_MAX + 4,       "EE_TOPUP_POWER overlaps");
+static_assert(EE_BATT_CAP_WH   >= EE_TOPUP_POWER + 4,   "EE_BATT_CAP_WH overlaps");
+static_assert(EE_END           >= EE_BATT_CAP_WH + 4,   "EE_END too small");
 static_assert(EE_END <= EE_SIZE, "EEPROM layout exceeds EE_SIZE");
 
 #endif // SOFAR_EE_LAYOUT_H

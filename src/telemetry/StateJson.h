@@ -13,9 +13,10 @@ struct LinkStatus {
     bool     wifiOk   = false;
     bool     mqttOk   = false;
     uint32_t uptimeMs = 0;
-    uint32_t freeHeap = 0;
-    uint32_t maxBlock = 0;
-    uint8_t  heapFrag = 0;
+    uint32_t freeHeap  = 0;
+    uint32_t maxBlock  = 0;
+    uint32_t battCapWh = 0;
+    uint8_t  heapFrag  = 0;
 };
 
 // The one state document: published to MQTT and served as /json, so Home

@@ -2,6 +2,7 @@
 #define SOFAR_TOUCH_CAL_H
 
 #include <stdint.h>
+#include "util/Clamp.h"
 
 // Resistive-touch calibration. The XPT2046 reports a 12-bit ratio of a
 // resistive divider, so the usable range is specific to the physical panel,
@@ -62,12 +63,6 @@ inline bool touchCalBuild(TouchSample a, TouchSample b, TouchSample c,
     return true;
 }
 
-inline int16_t tcalClamp(int32_t v, int32_t hi) {
-    if (v < 0)  return 0;
-    if (v > hi) return (int16_t)hi;
-    return (int16_t)v;
-}
-
 // Maps a raw reading to screen pixels. Extrapolates past the targets, so the
 // screen edges outside the calibration rectangle stay reachable.
 inline void touchCalApply(const TouchCal& cal, int16_t rawX, int16_t rawY,
@@ -81,8 +76,8 @@ inline void touchCalApply(const TouchCal& cal, int16_t rawX, int16_t rawY,
 
     int32_t px = TCAL_LO_X + (rx - cal.xLo) * (TCAL_HI_X - TCAL_LO_X) / xDen;
     int32_t py = TCAL_LO_Y + (ry - cal.yLo) * (TCAL_HI_Y - TCAL_LO_Y) / yDen;
-    sx = tcalClamp(px, TCAL_SCREEN_W - 1);
-    sy = tcalClamp(py, TCAL_SCREEN_H - 1);
+    sx = (int16_t)clampVal<int32_t>(px, 0, TCAL_SCREEN_W - 1);
+    sy = (int16_t)clampVal<int32_t>(py, 0, TCAL_SCREEN_H - 1);
 }
 
 #endif // SOFAR_TOUCH_CAL_H

@@ -2,8 +2,39 @@
 #define SOFAR_SAVER_ALGORITHM_H
 
 #include <stdint.h>
+#include "Tuning.h"
 
 // Pure decision logic for BatterySaver (unit-tested on the native target)
+
+enum SaverSocPhase : uint8_t {
+    BSAVE_SOC_HOLD     = 0,  // socMin == 0: classic solar-only, never discharge
+    BSAVE_SOC_ALLOW    = 1,  // soc > socMin: allow discharge down to socMin
+    BSAVE_SOC_RECHARGE = 2,  // latched at <= socMin: charge back up to socMax
+};
+
+inline void saverNormalizeSocRange(uint8_t& socMin, uint8_t& socMax) {
+    if (socMax > 100) socMax = 100;
+    if (socMin == 0) return;
+    if (socMin > BSAVE_SOC_MIN_MAX) socMin = BSAVE_SOC_MIN_MAX;
+    uint8_t minHi = (uint8_t)(socMin + BSAVE_SOC_HYST_MIN);
+    if (socMax < minHi) socMax = minHi > 100 ? 100 : minHi;
+}
+
+// Hysteresis state machine for [socMin, socMax] band.
+// battValid must reflect BLOCK_BATT having been read so boot-time 0% SOC
+// cannot falsely latch a grid recharge.
+inline SaverSocPhase saverStepSocPhase(SaverSocPhase current, bool battValid,
+                                       uint16_t soc, uint8_t socMin,
+                                       uint8_t socMax)
+{
+    if (socMin == 0) return BSAVE_SOC_HOLD;
+    saverNormalizeSocRange(socMin, socMax);
+    if (!battValid) return current == BSAVE_SOC_HOLD ? BSAVE_SOC_ALLOW : current;
+    if (current == BSAVE_SOC_RECHARGE) {
+        return soc >= socMax ? BSAVE_SOC_ALLOW : BSAVE_SOC_RECHARGE;
+    }
+    return soc <= socMin ? BSAVE_SOC_RECHARGE : BSAVE_SOC_ALLOW;
+}
 
 inline int32_t saverAccumulateTarget(int32_t target, int32_t gridPower,
                                      int32_t maxPower) {
@@ -61,6 +92,25 @@ inline bool saverNativeShouldFallback(int32_t gridPower, int32_t batteryPower,
         streak = 0;
     }
     return streak >= BSAVE_NATIVE_FAIL_STREAK;
+}
+
+inline int32_t saverEffectiveBattPower(int32_t batt1W, int32_t batt2W) {
+    return batt1W + batt2W;
+}
+
+inline uint16_t saverEffectiveBattSoc(uint16_t soc1, uint16_t soc2) {
+    if (soc1 > 0 && soc2 > 0) return (uint16_t)(((uint32_t)soc1 + soc2) / 2);
+    return soc1 > 0 ? soc1 : soc2;
+}
+
+inline void saverUpdateZeroTimer(int32_t target, uint32_t now,
+                                 bool& zeroTiming, uint32_t& zeroStart)
+{
+    if (target == 0) {
+        if (!zeroTiming) { zeroTiming = true; zeroStart = now; }
+    } else {
+        zeroTiming = false;
+    }
 }
 
 // Write the target only when: changed by ≥ minDelta, crossing 0, or the

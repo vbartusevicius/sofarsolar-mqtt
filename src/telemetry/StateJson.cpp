@@ -2,6 +2,7 @@
 #include "inverter/Inverter.h"
 #include "inverter/Derived.h"
 #include "inverter/TelemetrySchema.h"
+#include "control/SaverAlgorithm.h"
 #include "control/BatterySaver.h"
 #include "control/ModeController.h"
 #include "Version.h"
@@ -23,10 +24,21 @@ void fillStateJson(JsonDocument& doc, const Inverter& inv,
     doc["run_state_name"]    = runStateName(d.runState);
     doc["working_mode_name"] = workingModeName(d.workingMode);
     doc["data_fresh"]        = d.fresh();
+    BatteryEta eta = computeBatteryEta(saverEffectiveBattSoc(d.batterySOC, d.batt2SOC),
+                                       saverEffectiveBattPower(d.batteryPower, d.batt2Power),
+                                       link.battCapWh, ctrl.saverActive(),
+                                       bs.socMin(), bs.socMax());
+    doc["batt_cap_wh"]  = link.battCapWh;
+    doc["batt_eta_min"] = eta.minutes;
+    doc["batt_eta_soc"] = eta.targetSoc;
     // Mode & control
     doc["battery_save"]        = ctrl.saverActive();
     doc["battery_save_target"] = bs.targetPower();
     doc["bsave_strategy"]      = bs.strategyName();
+    doc["bsave_soc_min"]       = bs.socMin();
+    doc["bsave_soc_max"]       = bs.socMax();
+    doc["bsave_topup_w"]       = bs.topupPower();
+    doc["bsave_soc_phase"]     = bs.socPhaseName();
     doc["mode"]          = ctrl.modeName();
     doc["charge_power"]  = ctrl.chargePower();
     doc["auto_limit"]    = ctrl.autoLimit();

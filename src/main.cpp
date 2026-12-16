@@ -74,6 +74,9 @@ static UiStatus uiStatusNow() {
     s.saverNative   = bsave.strategy() == BatterySaver::BSAVE_NATIVE;
     s.saverMaxPower = bsave.maxPower();
     s.saverTarget   = bsave.targetPower();
+    s.socMin        = bsave.socMin();
+    s.socMax        = bsave.socMax();
+    s.socRecharging = bsave.socPhase() == BSAVE_SOC_RECHARGE;
     s.strategyName  = bsave.strategyName();
     s.modeName      = control.modeName();
     s.serial        = inverter.serialNumber();
@@ -100,6 +103,8 @@ void setup() {
     bsave.setMinDelta(eeConfig.bsaveDelta());
     bsave.setMaxPower(eeConfig.bsaveMaxPower());
     bsave.setIdleLapse(eeConfig.idleLapseMs());
+    bsave.setSocRange(eeConfig.bsaveSocMin(), eeConfig.bsaveSocMax());
+    bsave.setTopupPower(eeConfig.bsaveTopupW());
 
     display.begin();
     display.setTouchCal(eeConfig.touchCal());

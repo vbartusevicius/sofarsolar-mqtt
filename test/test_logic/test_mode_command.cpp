@@ -83,6 +83,19 @@ TEST(Command, NumbersAreValidatedAndClamped) {
     EXPECT_EQ(c.value, 100);
     ASSERT_TRUE(parseCommand("auto", "", c));
     EXPECT_EQ(c.value, AUTO_LIMIT_DEFAULT);
+
+    ASSERT_TRUE(parseCommand("soc_min", "60", c));
+    EXPECT_EQ(c.kind, CmdKind::SetSocMin);
+    EXPECT_EQ(c.value, 60);
+    ASSERT_TRUE(parseCommand("soc_min", "99", c));
+    EXPECT_EQ(c.value, BSAVE_SOC_MIN_MAX);
+    ASSERT_TRUE(parseCommand("soc_max", "85", c));
+    EXPECT_EQ(c.kind, CmdKind::SetSocMax);
+    EXPECT_EQ(c.value, 85);
+    ASSERT_TRUE(parseCommand("topup_power", "2500", c));
+    EXPECT_EQ(c.kind, CmdKind::SetTopupPower);
+    EXPECT_EQ(c.value, 2500);
+    EXPECT_FALSE(parseCommand("soc_min", "abc", c));
 }
 
 TEST(Command, UnknownKeyRejected) {

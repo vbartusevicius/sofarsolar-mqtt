@@ -1,11 +1,7 @@
 #include "display/TouchInput.h"
-#include "display/TouchGesture.h"
 #include "util/AppLog.h"
 
-#define TS_POLL_MS     30
-#define TS_LONG_MS    TG_LONG_MS
-#define TS_CAL_MS     TG_CAL_MS   // hold this long to start touch calibration
-#define TS_MIN_TAP_MS TG_MIN_TAP_MS
+#define TS_POLL_MS 30
 
 void TouchInput::begin() {
     _ts.begin();
@@ -19,8 +15,8 @@ void TouchInput::startCalibration() {
     _cal.valid = false;
     // If the wizard was started by a long press, the finger is still down:
     // that press must not be mistaken for the first target tap.
-    _calIgnorePress = _touchedPrev;
-    _calNotice      = false;
+    _calIgnorePress    = _gesture.downPrev;
+    _gesture.calNotice = false;
     appLog.add("TCH", "calibration started");
 }
 
@@ -29,54 +25,48 @@ uint8_t TouchInput::poll(bool screenOn) {
     if (now - _lastPollAt < TS_POLL_MS) return 0;
     _lastPollAt = now;
 
-    uint32_t lastDown = (uint32_t)_lastDownAt;
-    bool down = touchDebouncedDown(_ts.touched(), _touchedPrev, (uint32_t)now,
-                                   lastDown);
-    _lastDownAt = lastDown;
-
-    if (calibrating()) return calPoll(down, now);
-
-    if (down) {
-        _lastTouch = now;
-        if (!_touchedPrev) {                       // press
-            _touchedPrev = true;
-            _pressStart  = now;
-            _longFired   = false;
-            _tapX = _tapY = -1;
-            if (!screenOn) { _longFired = true; return TE_WAKE; }
-            TS_Point p = _ts.getPoint();
-            if (_cal.valid) {
-                touchCalApply(_cal, p.x, p.y, _tapX, _tapY);
-                snprintf(_dbg, sizeof(_dbg), "raw %d,%d -> %d,%d",
-                         (int)p.x, (int)p.y, (int)_tapX, (int)_tapY);
-            } else {
-                snprintf(_dbg, sizeof(_dbg), "raw %d,%d (uncal)",
-                         (int)p.x, (int)p.y);
-            }
-            appLog.add("TCH", _dbg);
-            return 0;
-        }
-        uint8_t ev = 0;
-        if (!_longFired && now - _pressStart >= TS_LONG_MS) {
-            _longFired = true;
-            ev |= TE_LONG;
-        }
-        if (!_calNotice && now - _pressStart >= TS_CAL_MS / 2) {
-            _calNotice = true;
-            ev |= TE_HINT;
-        }
-        if (now - _pressStart >= TS_CAL_MS) {
-            startCalibration();
-            ev |= TE_CAL_START;
-        }
-        return ev;
+    bool rawContact = _ts.touched();
+    if (calibrating()) {
+        bool down = touchDebouncedDown(rawContact, _gesture.downPrev,
+                                       (uint32_t)now, _gesture.lastContact);
+        return calPoll(down, now);
     }
 
-    if (!_touchedPrev) return 0;
-    _touchedPrev = false;                          // release
-    uint8_t ev = 0;
-    if (_calNotice) { _calNotice = false; ev |= TE_HINT; }
-    if (!_longFired && (now - _pressStart) >= TS_MIN_TAP_MS) ev |= TE_TAP;
+    bool hadNotice = _gesture.calNotice;
+    TouchEvent gev = touchGestureStep(_gesture, rawContact, screenOn, (uint32_t)now);
+    if (_gesture.downPrev) _lastTouch = now;
+
+    uint8_t ev = (hadNotice && !_gesture.calNotice) ? TE_HINT : 0;
+    switch (gev) {
+    case TG_NONE:
+        return ev;
+    case TG_WAKE:
+        _tapX = _tapY = -1;
+        return TE_WAKE;
+    case TG_PRESS: {
+        _tapX = _tapY = -1;
+        TS_Point p = _ts.getPoint();
+        if (_cal.valid) {
+            touchCalApply(_cal, p.x, p.y, _tapX, _tapY);
+            snprintf(_dbg, sizeof(_dbg), "raw %d,%d -> %d,%d",
+                     (int)p.x, (int)p.y, (int)_tapX, (int)_tapY);
+        } else {
+            snprintf(_dbg, sizeof(_dbg), "raw %d,%d (uncal)",
+                     (int)p.x, (int)p.y);
+        }
+        appLog.add("TCH", _dbg);
+        return ev;
+    }
+    case TG_LONG_HOLD:
+        return ev | TE_LONG;
+    case TG_CAL_NOTICE:
+        return ev | TE_HINT;
+    case TG_CAL_START:
+        startCalibration();
+        return ev | TE_CAL_START;
+    case TG_SHORT_TAP:
+        return ev | TE_TAP;
+    }
     return ev;
 }
 
@@ -85,20 +75,20 @@ uint8_t TouchInput::poll(bool screenOn) {
 uint8_t TouchInput::calPoll(bool down, unsigned long now) {
     if (_calIgnorePress) {
         if (down) { _lastTouch = now; return 0; }
-        _calIgnorePress = false;
-        _touchedPrev    = false;
+        _calIgnorePress   = false;
+        _gesture.downPrev = false;
         return 0;
     }
     if (down) {
         _lastTouch = now;
-        if (!_touchedPrev) {
-            _touchedPrev = true;
-            _pressStart  = now;
+        if (!_gesture.downPrev) {
+            _gesture.downPrev   = true;
+            _gesture.pressStart = (uint32_t)now;
             _calSumX = _calSumY = 0;
             _calCount = 0;
             return 0;
         }
-        if (now - _pressStart >= 60) {          // let the contact settle first
+        if ((uint32_t)now - _gesture.pressStart >= 60) { // let the contact settle first
             TS_Point p = _ts.getPoint();
             _calSumX += p.x;
             _calSumY += p.y;
@@ -106,8 +96,8 @@ uint8_t TouchInput::calPoll(bool down, unsigned long now) {
         }
         return 0;
     }
-    if (!_touchedPrev) return 0;
-    _touchedPrev = false;
+    if (!_gesture.downPrev) return 0;
+    _gesture.downPrev = false;
     if (_calCount < 2) return 0;                 // too brief to trust
 
     _calRaw[_calStep].x = (int16_t)(_calSumX / _calCount);

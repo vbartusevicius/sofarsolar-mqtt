@@ -21,6 +21,10 @@ static bool endsWith(const char* str, const char* suffix) {
     return slen >= xlen && strcmp(str + slen - xlen, suffix) == 0;
 }
 
+void MqttManager::formatTopic(char* buf, size_t cap, const char* suffix) const {
+    snprintf(buf, cap, "%s/%s", _cfg.name(), suffix);
+}
+
 void MqttManager::onMessage(const char* topic, const uint8_t* payload,
                             unsigned int len)
 {
@@ -63,7 +67,7 @@ void MqttManager::connect() {
     char clientId[80];
     snprintf(clientId, sizeof(clientId), "%s-%x", _cfg.name(), (unsigned)ESP.getChipId());
     char willTopic[80];
-    snprintf(willTopic, sizeof(willTopic), "%s/status", _cfg.name());
+    formatTopic(willTopic, sizeof(willTopic), "status");
 
     char logBuf[192];
     snprintf(logBuf, sizeof(logBuf), "Connecting to %s:%d client=%s",
@@ -79,9 +83,9 @@ void MqttManager::connect() {
         appLog.add("MQTT", "Connected OK");
         _mqtt.publish(willTopic, "online", true);
         char sub[80];
-        snprintf(sub, sizeof(sub), "%s/set/#", _cfg.name());
+        formatTopic(sub, sizeof(sub), "set/#");
         _mqtt.subscribe(sub);
-        snprintf(sub, sizeof(sub), "%s/ping", _cfg.name());
+        formatTopic(sub, sizeof(sub), "ping");
         _mqtt.subscribe(sub);
         appLog.add("MQTT", "Subscribed");
         _pingSeq = _echoSeq = 0;
@@ -100,7 +104,7 @@ void MqttManager::connect() {
 void MqttManager::sendEchoPing() {
     _pingSeq++;
     char topic[80], payload[12];
-    snprintf(topic, sizeof(topic), "%s/ping", _cfg.name());
+    formatTopic(topic, sizeof(topic), "ping");
     snprintf(payload, sizeof(payload), "%u", (unsigned)_pingSeq);
     bool ok = _mqtt.publish(topic, payload);
     char lb[48];
@@ -145,9 +149,9 @@ void MqttManager::publish() {
         return;
     }
     JsonDocument doc;
-    fillStateJson(doc, _inv, _bs, _ctrl, linkStatusNow(true));
+    fillStateJson(doc, _inv, _bs, _ctrl, linkStatusNow(true, _cfg.battCapWh()));
     char topic[80];
-    snprintf(topic, sizeof(topic), "%s/state", _cfg.name());
+    formatTopic(topic, sizeof(topic), "state");
 
     // stream to the socket in chunks, no intermediate String
     size_t len = measureJson(doc);

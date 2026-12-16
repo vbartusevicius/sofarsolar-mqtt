@@ -217,6 +217,7 @@ TEST(Integration, OptionANativeWindowUsedWhenReadbackSucceeds) {
     Modbus mb;
     Inverter inv(mb);
     BatterySaver bs(inv);
+    bs.setSocMin(0);   // classic solar-only hold mode
     EEConfig cfg;
     cfg.begin();
     ModeController ctrl(inv, bs, cfg);
@@ -250,6 +251,7 @@ TEST(Integration, OptionBFallbackAndSingleIntegrationWhenReadbackFails) {
     Modbus mb;
     Inverter inv(mb);
     BatterySaver bs(inv);
+    bs.setSocMin(0);   // classic solar-only hold mode
     EEConfig cfg;
     cfg.begin();
     ModeController ctrl(inv, bs, cfg);
@@ -300,6 +302,7 @@ TEST(Integration, OptionAFallsBackToLoopWhenInverterIgnoresWindowAtRuntime) {
     Modbus mb;
     Inverter inv(mb);
     BatterySaver bs(inv);
+    bs.setSocMin(0);   // classic solar-only hold mode
     EEConfig cfg;
     cfg.begin();
     ModeController ctrl(inv, bs, cfg);
@@ -362,6 +365,7 @@ TEST(Integration, SaverOffFromAnySurfaceReturnsToAutoWithOneWrite) {
         Modbus mb;
         Inverter inv(mb);
         BatterySaver bs(inv);
+        bs.setSocMin(0);
         EEConfig cfg;
         cfg.begin();
         ModeController ctrl(inv, bs, cfg);
@@ -391,6 +395,7 @@ TEST(Integration, RepeatedSaverOnDoesNotRewrite) {
     Modbus mb;
     Inverter inv(mb);
     BatterySaver bs(inv);
+    bs.setSocMin(0);
     EEConfig cfg;
     cfg.begin();
     ModeController ctrl(inv, bs, cfg);
@@ -421,4 +426,250 @@ TEST(Integration, RestoreRejectsUnknownStoredMode) {
     ModeController ctrl(inv, bs, cfg);
     ctrl.restore();
     EXPECT_EQ(ctrl.mode(), Mode::Auto);
+}
+
+TEST(Integration, LinkRecoveryReassertsPassiveRangeOnce) {
+    FakeInverterBus::reset();
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ASSERT_TRUE(inv.pollStep());   // link up (POLL_GRID)
+    ctrl.setAuto(8000);
+    ASSERT_EQ(FakeInverterBus::fc16Count, 1u);
+
+    // Advance to POLL_BATT and drop the RS485 bus so Inverter enters _error
+    inv.pollStep();                // POLL_PV
+    Serial.onWrite = nullptr;      // inverter stops replying (reboot / sleep)
+    EXPECT_FALSE(inv.pollStep());  // POLL_BATT fails -> _error = true
+    EXPECT_TRUE(inv.hasError());
+
+    // Inverter returns; recovery invalidates write cache so tick re-applies once
+    Serial.onWrite = &FakeInverterBus::onMasterTx;
+    ASSERT_TRUE(inv.pollStep());
+    EXPECT_FALSE(inv.hasError());
+    ctrl.tick();
+    EXPECT_EQ(FakeInverterBus::fc16Count, 2u);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, -8000);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten,  8000);
+
+    // Steady state after recovery produces no further writes
+    ctrl.tick();
+    EXPECT_EQ(FakeInverterBus::fc16Count, 2u);
+}
+
+TEST(Integration, ModeControllerClampsDirectSetterInvariants) {
+    FakeInverterBus::reset();
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+    ASSERT_TRUE(inv.pollStep());
+
+    ctrl.setCharge(99999);
+    EXPECT_EQ(ctrl.chargePower(), BSAVE_MAX_POWER);
+    ctrl.setCharge(-99999);
+    EXPECT_EQ(ctrl.chargePower(), -BSAVE_MAX_POWER);
+    ctrl.setAuto(10);
+    EXPECT_EQ(ctrl.autoLimit(), AUTO_LIMIT_MIN);
+    ctrl.setAuto(99999);
+    EXPECT_EQ(ctrl.autoLimit(), BSAVE_MAX_POWER);
+}
+
+TEST(Integration, ModbusWriteMultipleRejectsMalformedPayload) {
+    FakeInverterBus::reset();
+    Modbus mb;
+    uint8_t buf[4] = {0, 0, 0, 0};
+    EXPECT_FALSE(mb.writeMultiple(MODBUS_SLAVE_ID, REG_PASSIVE_CTRL, 2, nullptr, 4));
+    EXPECT_FALSE(mb.writeMultiple(MODBUS_SLAVE_ID, REG_PASSIVE_CTRL, 0, buf, 0));
+    EXPECT_FALSE(mb.writeMultiple(MODBUS_SLAVE_ID, REG_PASSIVE_CTRL, 2, buf, 3));
+    EXPECT_EQ(Serial.writeCalls, 0u);
+}
+
+TEST(Integration, SocRangeAllowsDischargeToMinThenRechargesToMax) {
+    FakeInverterBus::reset();
+    FakeInverterBus::batterySoc = 75;
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ctrl.setMode(Mode::BatterySaver);
+
+    // Tick 1 (POLL_GRID only): BLOCK_BATT not read yet -> must NOT write early
+    ASSERT_TRUE(inv.pollStep());
+    ctrl.tick();
+    EXPECT_EQ(FakeInverterBus::fc16Count, 0u);
+
+    // Complete fast cycle (POLL_PV, POLL_BATT -> SOC 75% > 60%)
+    ASSERT_TRUE(inv.pollStep());
+    ASSERT_TRUE(inv.pollStep());
+    ctrl.tick();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_STREQ(bs.strategyName(), "allow");
+    EXPECT_EQ(FakeInverterBus::fc16Count, 1u);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, -BSAVE_MAX_POWER);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten,  BSAVE_MAX_POWER);
+
+    // Helper: advance through a full poll cycle so POLL_BATT refreshes SOC
+    auto pollBatt = [&]() {
+        for (int i = 0; i < 8; i++) {
+            fakeClock().now += 1000;
+            inv.pollStep();
+        }
+        ctrl.tick();
+    };
+
+    // SOC drops to 61%: still allowed to discharge, zero new writes
+    FakeInverterBus::batterySoc = 61;
+    pollBatt();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_EQ(FakeInverterBus::fc16Count, 1u);
+
+    // SOC hits 60%: latches RECHARGE -> writes [+2000, +20000] once
+    FakeInverterBus::batterySoc = 60;
+    pollBatt();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
+    EXPECT_STREQ(bs.strategyName(), "topup");
+    EXPECT_EQ(bs.targetPower(), BSAVE_TOPUP_POWER_DEFAULT);
+    EXPECT_EQ(FakeInverterBus::fc16Count, 2u);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, BSAVE_TOPUP_POWER_DEFAULT);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_MAX_POWER);
+
+    // Climbing through 70% and 84%: stays latched in RECHARGE, zero writes
+    FakeInverterBus::batterySoc = 70;
+    pollBatt();
+    FakeInverterBus::batterySoc = 84;
+    pollBatt();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
+    EXPECT_EQ(FakeInverterBus::fc16Count, 2u);
+
+    // SOC reaches 85%: returns to ALLOW -> writes [-20000, +20000] once
+    FakeInverterBus::batterySoc = 85;
+    pollBatt();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_STREQ(bs.strategyName(), "allow");
+    EXPECT_EQ(FakeInverterBus::fc16Count, 3u);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, -BSAVE_MAX_POWER);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten,  BSAVE_MAX_POWER);
+
+    // Dips back to 80%: hysteresis keeps ALLOW with zero writes
+    FakeInverterBus::batterySoc = 80;
+    pollBatt();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_EQ(FakeInverterBus::fc16Count, 3u);
+}
+
+TEST(Integration, SocRangeTopupFallsBackToSymmetricChargeWhenRejected) {
+    FakeInverterBus::reset();
+    FakeInverterBus::allowNativeWindow = false;
+    FakeInverterBus::batterySoc = 58;
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ctrl.setMode(Mode::BatterySaver);
+    ASSERT_TRUE(inv.pollStep());   // GRID
+    ASSERT_TRUE(inv.pollStep());   // PV
+    ASSERT_TRUE(inv.pollStep());   // BATT (SOC 58%)
+    ctrl.tick();
+
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, BSAVE_TOPUP_POWER_DEFAULT);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_TOPUP_POWER_DEFAULT);
+}
+
+TEST(Integration, SocRangeCommandsPersistAndRetriggerRecharge) {
+    FakeInverterBus::reset();
+    FakeInverterBus::batterySoc = 61;
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ctrl.setMode(Mode::BatterySaver);
+    ASSERT_TRUE(inv.pollStep());
+    ASSERT_TRUE(inv.pollStep());
+    ASSERT_TRUE(inv.pollStep());
+    ctrl.tick();
+    ASSERT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);   // 61% > 60%
+
+    // Raising soc_min to 65% and topup_power to 3000 W persists and triggers recharge
+    Command c;
+    ASSERT_TRUE(parseCommand("soc_min", "65", c));     ctrl.apply(c);
+    ASSERT_TRUE(parseCommand("soc_max", "90", c));     ctrl.apply(c);
+    ASSERT_TRUE(parseCommand("topup_power", "3000", c)); ctrl.apply(c);
+    EXPECT_EQ(cfg.bsaveSocMin(), 65u);
+    EXPECT_EQ(cfg.bsaveSocMax(), 90u);
+    EXPECT_EQ(cfg.bsaveTopupW(), 3000);
+
+    ctrl.tick();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, 3000);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_MAX_POWER);
+}
+
+TEST(Integration, StateJsonSuppliesEveryWebUiField) {
+    FakeInverterBus::reset();
+    FakeInverterBus::batterySoc = 60;
+    FakeInverterBus::battPowerW = 2000;
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ctrl.setMode(Mode::BatterySaver);
+    for (int i = 0; i < 8; i++) inv.pollStep();
+    ctrl.tick();
+
+    LinkStatus link;
+    link.wifiOk = true;
+    link.mqttOk = true;
+    link.uptimeMs = 123456;
+    link.freeHeap = 30000;
+    link.maxBlock = 24000;
+    link.heapFrag = 12;
+    link.battCapWh = 15000;
+
+    JsonDocument doc;
+    fillStateJson(doc, inv, bs, ctrl, link);
+
+    static const char* const REQUIRED_KEYS[] = {
+        "serial_number", "firmware", "modbus_ok", "passive_mode_ok", "mqtt_ok",
+        "working_mode", "working_mode_name", "run_state_name", "data_fresh",
+        "mode", "bsave_strategy", "bsave_soc_min", "bsave_soc_max",
+        "bsave_topup_w", "bsave_soc_phase", "battery_save_target",
+        "charge_power", "auto_limit", "batt_cap_wh", "batt_eta_min", "batt_eta_soc",
+        "pv_total", "pv1_voltage", "pv1_current", "pv1_power",
+        "pv2_voltage", "pv2_current", "pv2_power",
+        "grid_power", "grid_voltage", "grid_voltage_l2", "grid_voltage_l3", "grid_freq",
+        "load_power", "inverter_power", "inverter_self_w", "self_sufficiency",
+        "batt_power", "batt_voltage", "batt_current", "batt_soc", "batt_soh", "batt_temp", "batt_cycles",
+        "batt2_power", "batt2_voltage", "batt2_current", "batt2_soc", "batt2_soh", "batt2_temp", "batt2_cycles",
+        "today_gen", "today_use", "today_imp", "today_exp", "today_chg", "today_dis",
+        "inverter_temp", "heatsink_temp", "uptime", "free_heap", "max_free_block",
+        "heap_frag", "passive_timeout_s", "timeout_action", "keepalive_s"
+    };
+    for (const char* key : REQUIRED_KEYS) {
+        EXPECT_FALSE(doc[key].isNull()) << "Missing /json key: " << key;
+    }
+    EXPECT_STREQ(doc["mode"], "battery_saver");
+    EXPECT_STREQ(doc["bsave_strategy"], "topup");
+    EXPECT_EQ(doc["batt_cap_wh"].as<uint32_t>(), 15000u);
+    EXPECT_EQ(doc["batt_eta_soc"].as<int>(), 85);
+    EXPECT_EQ(doc["batt_eta_min"].as<int>(), 113);  // 25% of 15 kWh at 2000 W = 112.5 -> 113 min
 }

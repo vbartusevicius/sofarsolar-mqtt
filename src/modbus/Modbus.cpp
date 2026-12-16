@@ -31,12 +31,11 @@ void Modbus::flush() {
     }
 }
 
-int Modbus::listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
-                   uint8_t* frame, uint8_t& frameSize,
-                   uint8_t* data, uint8_t dataCap, uint8_t& dataSize)
+bool Modbus::readFrame(uint8_t slaveId, uint8_t* frame, uint8_t& frameSize,
+                       uint8_t& fnCode)
 {
-    uint8_t idx = 0, fnCode = 0, expected = 0;
-    dataSize = 0;
+    uint8_t idx = 0, expected = 0;
+    fnCode    = 0;
     frameSize = 0;
 
     // Hard wall-clock budget. Without it, a bus that keeps delivering bytes
@@ -67,7 +66,7 @@ int Modbus::listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
                 _lastBusAt   = millis();
                 _hadActivity = true;
                 snprintf(_why, sizeof(_why), "byte count %u exceeds frame", (unsigned)frame[2]);
-                return -1;
+                return false;
             }
         }
 
@@ -77,40 +76,51 @@ int Modbus::listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
 
     _lastBusAt   = millis();
     _hadActivity = true;
+    frameSize    = idx;
+    return true;
+}
 
-    frameSize = idx;
+bool Modbus::listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
+                    uint8_t* data, uint8_t dataCap, uint8_t& dataSize)
+{
+    uint8_t frame[MAX_RESP];
+    uint8_t frameSize = 0, fnCode = 0;
+    dataSize = 0;
+
+    if (!readFrame(slaveId, frame, frameSize, fnCode)) return false;
+
     if (frameSize < 5) {
         snprintf(_why, sizeof(_why), "timeout got %uB", (unsigned)frameSize);
-        return -2;
+        return false;
     }
     if (!checkCRC(frame, frameSize)) {
         snprintf(_why, sizeof(_why), "CRC fail fc=0x%02X len=%u", fnCode, (unsigned)frameSize);
-        return -1;
+        return false;
     }
     if (fnCode & 0x80) {
         snprintf(_why, sizeof(_why), "exception fc=0x%02X code=%u", fnCode, frame[2]);
-        return frame[2];
+        return false;
     }
     if (fnCode != expectedFc) {
         snprintf(_why, sizeof(_why), "fc mismatch got=0x%02X exp=0x%02X",
                  fnCode, expectedFc);
-        return -1;
+        return false;
     }
 
     // Extract data bytes for FC03 read responses. byteCnt comes off the wire,
     // so it is validated against the caller's capacity before any copy.
-    if (fnCode == FC_READ_HOLDING && frameSize >= 5) {
+    if (fnCode == FC_READ_HOLDING) {
         uint8_t len = modbusPayloadLen(frame[2], frameSize, dataCap, expectedBytes);
         if (len == 0) {
             snprintf(_why, sizeof(_why), "len bad cnt=%u frame=%u cap=%u",
                      (unsigned)frame[2], (unsigned)frameSize, (unsigned)dataCap);
-            return -1;
+            return false;
         }
         memcpy(data, &frame[3], len);
         dataSize = len;
     }
 
-    return 0;
+    return true;
 }
 
 bool Modbus::readHolding(uint8_t slaveId, uint16_t reg, uint8_t count,
@@ -127,21 +137,20 @@ bool Modbus::readHolding(uint8_t slaveId, uint16_t reg, uint8_t count,
     flush();
     Serial.write(frame, 8);
 
-    uint8_t resp[MAX_RESP];
-    uint8_t respSize = 0;
-    int rc = listen(slaveId, FC_READ_HOLDING, (uint8_t)(count * 2),
-                    resp, respSize, data, dataCap, dataSize);
-    if (rc != 0) {
+    bool ok = listen(slaveId, FC_READ_HOLDING, (uint8_t)(count * 2),
+                     data, dataCap, dataSize);
+    if (!ok) {
         char lb[72];
         snprintf(lb, sizeof(lb), "RD 0x%04X x%u FAIL %s", reg, count, _why);
         appLog.add("MB", lb);
     }
-    return rc == 0;
+    return ok;
 }
 
 bool Modbus::writeMultiple(uint8_t slaveId, uint16_t reg, uint8_t regCount,
                            const uint8_t* payload, uint8_t payloadLen)
 {
+    if (!payload || regCount == 0 || payloadLen != (uint16_t)regCount * 2) return false;
     // Frame: id, fc, regHi, regLo, cntHi, cntLo, byteCount, ...payload, crcLo, crcHi
     uint8_t frameLen = 7 + payloadLen + 2;
     if (frameLen > MAX_RESP) return false;
@@ -162,15 +171,12 @@ bool Modbus::writeMultiple(uint8_t slaveId, uint16_t reg, uint8_t regCount,
     flush();
     Serial.write(frame, frameLen);
 
-    uint8_t resp[MAX_RESP], respData[MAX_RESP];
-    uint8_t respSize = 0, respDataSize = 0;
-    int rc = listen(slaveId, FC_WRITE_MULTI, 0,
-                    resp, respSize, respData, sizeof(respData),
-                    respDataSize);
-    if (rc != 0) {
+    uint8_t unusedSize = 0;
+    bool ok = listen(slaveId, FC_WRITE_MULTI, 0, nullptr, 0, unusedSize);
+    if (!ok) {
         char lb[72];
         snprintf(lb, sizeof(lb), "WR 0x%04X x%u FAIL %s", reg, regCount, _why);
         appLog.add("MB", lb);
     }
-    return rc == 0;
+    return ok;
 }

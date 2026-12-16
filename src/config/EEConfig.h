@@ -28,9 +28,17 @@ public:
     int32_t  bsaveDelta()    const { return _bsaveDelta; }
     int32_t  bsaveMaxPower() const { return _bsaveMax; }
     uint32_t idleLapseMs()   const { return (uint32_t)_idleLapseMs; }
-    void setBsaveDelta(int32_t w)   { _bsaveDelta  = w; }
-    void setBsaveMaxPower(int32_t w){ _bsaveMax    = w; }
-    void setIdleLapseMs(uint32_t ms){ _idleLapseMs = (int32_t)ms; }
+    uint8_t  bsaveSocMin()   const { return (uint8_t)_socMin; }
+    uint8_t  bsaveSocMax()   const { return (uint8_t)_socMax; }
+    int32_t  bsaveTopupW()   const { return _topupPower; }
+    uint32_t battCapWh()     const { return (uint32_t)_battCapWh; }
+    void setBsaveDelta(int32_t w)    { _bsaveDelta  = w; }
+    void setBsaveMaxPower(int32_t w) { _bsaveMax    = w; }
+    void setIdleLapseMs(uint32_t ms) { _idleLapseMs = (int32_t)ms; }
+    void setBsaveSocMin(uint8_t pct) { _socMin      = pct; }
+    void setBsaveSocMax(uint8_t pct) { _socMax      = pct; }
+    void setBsaveTopupW(int32_t w)   { _topupPower  = w; }
+    void setBattCapWh(uint32_t wh)   { _battCapWh   = (int32_t)(wh > BATT_CAP_WH_MAX ? BATT_CAP_WH_MAX : wh); }
 
     // Control state, so a reboot (ours, yours, or the supervisor's) resumes
     // the mode that was running rather than silently falling back to auto.
@@ -54,6 +62,10 @@ private:
     int32_t _bsaveDelta  = BSAVE_MIN_DELTA;
     int32_t _bsaveMax    = BSAVE_MAX_POWER;
     int32_t _idleLapseMs = BSAVE_IDLE_LAPSE_MS;
+    int32_t _socMin      = BSAVE_SOC_MIN_DEFAULT;
+    int32_t _socMax      = BSAVE_SOC_MAX_DEFAULT;
+    int32_t _topupPower  = BSAVE_TOPUP_POWER_DEFAULT;
+    int32_t _battCapWh   = BATT_CAP_WH_DEFAULT;
 
     TouchCal _touchCal;   // invalid until the on-screen wizard has run
 
@@ -66,11 +78,14 @@ private:
         dst[cap - 1] = '\0';
     }
     static void    readEE(int off, int len, char* dst);
+    static bool    writeEEByte(int off, uint8_t b);
     static bool    writeEE(int off, int len, const char* v);
-    static int16_t readEE16(int off);
-    static bool    writeEE16(int off, int16_t v);
-    static int32_t readEE32(int off);
-    static bool    writeEE32(int off, int32_t v);
+    static uint32_t readEEUint(int off, uint8_t bytes);
+    static bool     writeEEUint(int off, uint8_t bytes, uint32_t v);
+    static int16_t readEE16(int off)            { return (int16_t)readEEUint(off, 2); }
+    static bool    writeEE16(int off, int16_t v){ return writeEEUint(off, 2, (uint16_t)v); }
+    static int32_t readEE32(int off)            { return (int32_t)readEEUint(off, 4); }
+    static bool    writeEE32(int off, int32_t v){ return writeEEUint(off, 4, (uint32_t)v); }
 };
 
 #endif // SOFAR_EECONFIG_H

@@ -3,6 +3,7 @@
 
 #include <XPT2046_Touchscreen.h>
 #include "display/TouchCal.h"
+#include "display/TouchGesture.h"
 
 // XPT2046 gestures and the 3-point calibration wizard. Knows nothing about
 // what is on screen: it reports events, Display decides what they mean.
@@ -33,7 +34,7 @@ public:
     bool calibrating() const    { return _calStep < CAL_DONE; }
     uint8_t calStep() const     { return _calStep; }
     bool calRetry() const       { return _calRetry; }
-    bool calNotice() const      { return _calNotice; }
+    bool calNotice() const      { return _gesture.calNotice; }
     void setCal(const TouchCal& c) { _cal = c; }
     const TouchCal& cal() const { return _cal; }
     void onCalibrated(void (*cb)(const TouchCal&)) { _calSaved = cb; }
@@ -46,13 +47,9 @@ private:
     enum CalStep : uint8_t { CAL_A = 0, CAL_B, CAL_C, CAL_DONE };
 
     XPT2046_Touchscreen _ts;
-    bool          _touchedPrev  = false;
+    TouchGestureState   _gesture;
     unsigned long _lastTouch    = 0;
-    unsigned long _pressStart   = 0;
     unsigned long _lastPollAt   = 0;
-    unsigned long _lastDownAt   = 0;
-    bool          _calNotice    = false;
-    bool          _longFired    = false;
     int16_t       _tapX         = -1;
     int16_t       _tapY         = -1;
     char          _dbg[48]      = "";

@@ -9,6 +9,10 @@
 // and the MQTT/HA select options — do not rename them.
 enum class Mode : uint8_t { Auto = 0, Charge, Standby, BatterySaver };
 
+constexpr Mode ALL_MODES[] = {
+    Mode::Auto, Mode::Charge, Mode::Standby, Mode::BatterySaver
+};
+
 inline const char* modeName(Mode m) {
     switch (m) {
     case Mode::Auto:         return "auto";
@@ -22,9 +26,7 @@ inline const char* modeName(Mode m) {
 // Exact match only: "chargeX" or "stop" are rejected, not guessed.
 inline bool modeParse(const char* s, Mode& out) {
     if (!s) return false;
-    static const Mode all[] = { Mode::Auto, Mode::Charge, Mode::Standby,
-                                Mode::BatterySaver };
-    for (Mode m : all) {
+    for (Mode m : ALL_MODES) {
         if (strcmp(s, modeName(m)) == 0) { out = m; return true; }
     }
     return false;

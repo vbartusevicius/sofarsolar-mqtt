@@ -81,6 +81,12 @@ TEST(FlowModel, ButtonFitsInEveryState) {
     s.saverNative = true;
     flowButton(d, s, b);
     EXPECT_LE(strlen(b.line2), (size_t)FM_BTN_CHARS) << b.line2;
+    s.socMin = 95; s.socMax = 100; s.socRecharging = false;
+    flowButton(d, s, b);
+    EXPECT_LE(strlen(b.line2), (size_t)FM_BTN_CHARS) << b.line2;
+    s.socRecharging = true;
+    flowButton(d, s, b);
+    EXPECT_LE(strlen(b.line2), (size_t)FM_BTN_CHARS) << b.line2;
     s.saverActive = false;
     flowButton(d, s, b);
     EXPECT_LE(strlen(b.line2), (size_t)FM_BTN_CHARS) << b.line2;

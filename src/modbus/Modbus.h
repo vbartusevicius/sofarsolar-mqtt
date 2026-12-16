@@ -22,8 +22,9 @@ private:
     char          _why[40]     = "";   // last listen() failure, logged once by the caller
 
     void flush();
-    int  listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
-                uint8_t* frame, uint8_t& frameSize,
+    bool readFrame(uint8_t slaveId, uint8_t* frame, uint8_t& frameSize,
+                   uint8_t& fnCode);
+    bool listen(uint8_t slaveId, uint8_t expectedFc, uint8_t expectedBytes,
                 uint8_t* data, uint8_t dataCap, uint8_t& dataSize);
     void calcCRC(uint8_t* frame, uint8_t len);
     bool checkCRC(const uint8_t* frame, uint8_t len) const;

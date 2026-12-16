@@ -1,49 +1,65 @@
 #include "network/WiFiSetup.h"
+#include <ESP8266WiFi.h>
 #include <WiFiManager.h>
 #include "config/EEConfig.h"
 
-static WiFiManager       wm;
-static WiFiManagerParameter* pName;
-static WiFiManagerParameter* pHost;
-static WiFiManagerParameter* pPort;
-static WiFiManagerParameter* pUser;
-static WiFiManagerParameter* pPass;
-static EEConfig*             _cfg = nullptr;
+namespace {
 
-static void saveCallback() {
-    if (!_cfg) return;
-    _cfg->setName(pName->getValue());
-    _cfg->setMqttHost(pHost->getValue());
-    _cfg->setMqttPort(pPort->getValue());
-    _cfg->setMqttUser(pUser->getValue());
-    _cfg->setMqttPass(pPass->getValue());
-    _cfg->save();
-}
+struct PortalState {
+    WiFiManager          wm;
+    WiFiManagerParameter pName;
+    WiFiManagerParameter pHost;
+    WiFiManagerParameter pPort;
+    WiFiManagerParameter pUser;
+    WiFiManagerParameter pPass;
+    EEConfig&            cfg;
+
+    explicit PortalState(EEConfig& c)
+        : pName("device", "Device name", c.name(),     EE_NAME_LEN),
+          pHost("mqtt",   "MQTT host",   c.mqttHost(), EE_HOST_LEN),
+          pPort("port",   "MQTT port",   c.mqttPort(), EE_PORT_LEN),
+          pUser("user",   "MQTT user",   c.mqttUser(), EE_USER_LEN),
+          pPass("pass",   "MQTT pass",   c.mqttPass(), EE_PASS_LEN),
+          cfg(c)
+    {}
+
+    void save() {
+        cfg.setName(pName.getValue());
+        cfg.setMqttHost(pHost.getValue());
+        cfg.setMqttPort(pPort.getValue());
+        cfg.setMqttUser(pUser.getValue());
+        cfg.setMqttPass(pPass.getValue());
+        cfg.save();
+    }
+};
+
+PortalState* gPortal = nullptr;
+
+} // namespace
 
 void setupWiFi(EEConfig& cfg) {
-    _cfg = &cfg;
+    WiFi.hostname(cfg.name());
 
-    pName = new WiFiManagerParameter("device", "Device name", cfg.name(),     EE_NAME_LEN);
-    pHost = new WiFiManagerParameter("mqtt",   "MQTT host",   cfg.mqttHost(), EE_HOST_LEN);
-    pPort = new WiFiManagerParameter("port",   "MQTT port",   cfg.mqttPort(), EE_PORT_LEN);
-    pUser = new WiFiManagerParameter("user",   "MQTT user",   cfg.mqttUser(), EE_USER_LEN);
-    pPass = new WiFiManagerParameter("pass",   "MQTT pass",   cfg.mqttPass(), EE_PASS_LEN);
+    static PortalState portal(cfg);
+    gPortal = &portal;
 
-    wm.setSaveConfigCallback(saveCallback);
-    wm.setConfigPortalTimeout(180);
-    wm.setConnectTimeout(30);
-    wm.setDebugOutput(false);
-    wm.setConfigPortalBlocking(false);
+    portal.wm.setSaveConfigCallback([]() {
+        if (gPortal) gPortal->save();
+    });
+    portal.wm.setConfigPortalTimeout(180);
+    portal.wm.setConnectTimeout(30);
+    portal.wm.setDebugOutput(false);
+    portal.wm.setConfigPortalBlocking(false);
 
-    wm.addParameter(pName);
-    wm.addParameter(pHost);
-    wm.addParameter(pPort);
-    wm.addParameter(pUser);
-    wm.addParameter(pPass);
+    portal.wm.addParameter(&portal.pName);
+    portal.wm.addParameter(&portal.pHost);
+    portal.wm.addParameter(&portal.pPort);
+    portal.wm.addParameter(&portal.pUser);
+    portal.wm.addParameter(&portal.pPass);
 
-    wm.autoConnect("SofarBatterySaver");
+    portal.wm.autoConnect("SofarBatterySaver");
 }
 
 void wifiLoop() {
-    wm.process();
+    if (gPortal) gPortal->wm.process();
 }

@@ -6,11 +6,15 @@
 #include <string.h>
 #include "control/Mode.h"
 #include "Tuning.h"
+#include "util/Clamp.h"
 
 // One parser for every control surface. MQTT topics "<device>/set/<key>" and
 // web endpoints "/api/<key>?v=<value>" share the same keys, so the two can
 // never drift apart in what a command means.
-enum class CmdKind : uint8_t { SetMode, SaverSwitch, SaverToggle, SetCharge, SetAuto };
+enum class CmdKind : uint8_t {
+    SetMode, SaverSwitch, SaverToggle, SetCharge, SetAuto,
+    SetSocMin, SetSocMax, SetTopupPower
+};
 
 struct Command {
     CmdKind kind  = CmdKind::SetMode;
@@ -24,7 +28,7 @@ inline bool cmdParseInt(const char* s, int32_t lo, int32_t hi, int32_t& out) {
     char* end = nullptr;
     long v = strtol(s, &end, 10);
     if (end == s || *end != '\0') return false;
-    out = v < lo ? lo : (v > hi ? hi : (int32_t)v);
+    out = (int32_t)clampVal<long>(v, lo, hi);
     return true;
 }
 
@@ -62,7 +66,19 @@ inline bool parseCommand(const char* key, const char* value, Command& out) {
     if (!strcmp(key, "auto")) {
         out.kind = CmdKind::SetAuto;
         if (!*value) { out.value = AUTO_LIMIT_DEFAULT; return true; }
-        return cmdParseInt(value, 100, BSAVE_MAX_POWER, out.value);
+        return cmdParseInt(value, AUTO_LIMIT_MIN, BSAVE_MAX_POWER, out.value);
+    }
+    if (!strcmp(key, "soc_min")) {
+        out.kind = CmdKind::SetSocMin;
+        return cmdParseInt(value, 0, BSAVE_SOC_MIN_MAX, out.value);
+    }
+    if (!strcmp(key, "soc_max")) {
+        out.kind = CmdKind::SetSocMax;
+        return cmdParseInt(value, BSAVE_SOC_HYST_MIN, 100, out.value);
+    }
+    if (!strcmp(key, "topup_power")) {
+        out.kind = CmdKind::SetTopupPower;
+        return cmdParseInt(value, 0, BSAVE_MAX_POWER, out.value);
     }
     return false;
 }

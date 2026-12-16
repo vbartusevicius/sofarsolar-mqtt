@@ -67,10 +67,6 @@ private:
                    uint8_t& sz) {
         return readBlock(start, count, buf, N, sz);
     }
-
-    static uint16_t u16(const uint8_t* b, uint16_t reg, uint16_t base);
-    static int16_t  s16(const uint8_t* b, uint16_t reg, uint16_t base);
-    static uint32_t u32(const uint8_t* b, uint16_t reg, uint16_t base);
 };
 
 #endif

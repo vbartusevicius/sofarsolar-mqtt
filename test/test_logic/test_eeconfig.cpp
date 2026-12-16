@@ -18,6 +18,9 @@ TEST_F(EEConfigTest, ErasedFlashLoadsDefaults) {
     EXPECT_EQ(cfg.bsaveDelta(),    BSAVE_MIN_DELTA);
     EXPECT_EQ(cfg.bsaveMaxPower(), BSAVE_MAX_POWER);
     EXPECT_EQ(cfg.idleLapseMs(),   (uint32_t)BSAVE_IDLE_LAPSE_MS);
+    EXPECT_EQ(cfg.bsaveSocMin(),   (uint8_t)BSAVE_SOC_MIN_DEFAULT);
+    EXPECT_EQ(cfg.bsaveSocMax(),   (uint8_t)BSAVE_SOC_MAX_DEFAULT);
+    EXPECT_EQ(cfg.bsaveTopupW(),   BSAVE_TOPUP_POWER_DEFAULT);
 }
 
 TEST_F(EEConfigTest, UnchangedSaveDoesNotCommitToFlash) {
@@ -54,7 +57,6 @@ TEST_F(EEConfigTest, SaveLoadRoundtrip) {
     EXPECT_STREQ(fresh.name(), "tester");
     EXPECT_STREQ(fresh.mqttHost(), "192.168.1.10");
     EXPECT_EQ(fresh.bsaveDelta(), 250);
-    EXPECT_STREQ(WiFi.hostnameBuf, "tester");
 }
 
 TEST_F(EEConfigTest, TuningDefaultsWithLegacyMagicOnly) {
@@ -141,6 +143,10 @@ TEST_F(EEConfigTest, AllControlFieldsRoundTrip) {
     cfg.setAutoLimit(12000);
     cfg.setBsaveMaxPower(15000);
     cfg.setIdleLapseMs(1800000UL);
+    cfg.setBsaveSocMin(55);
+    cfg.setBsaveSocMax(90);
+    cfg.setBsaveTopupW(3500);
+    cfg.setBattCapWh(15000);
     TouchCal c;
     c.valid = true; c.swap = true; c.xLo = 3800; c.xHi = 250; c.yLo = 300; c.yHi = 3700;
     cfg.setTouchCal(c);
@@ -153,6 +159,10 @@ TEST_F(EEConfigTest, AllControlFieldsRoundTrip) {
     EXPECT_EQ(fresh.autoLimit(), 12000);
     EXPECT_EQ(fresh.bsaveMaxPower(), 15000);
     EXPECT_EQ(fresh.idleLapseMs(), 1800000UL);
+    EXPECT_EQ(fresh.bsaveSocMin(), 55u);
+    EXPECT_EQ(fresh.bsaveSocMax(), 90u);
+    EXPECT_EQ(fresh.bsaveTopupW(), 3500);
+    EXPECT_EQ(fresh.battCapWh(), 15000u);
     EXPECT_TRUE(fresh.touchCal().valid);
     EXPECT_TRUE(fresh.touchCal().swap);
     EXPECT_EQ(fresh.touchCal().xLo, 3800);

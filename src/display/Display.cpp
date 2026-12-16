@@ -239,33 +239,38 @@ void Display::redrawHub(const HubText& t) {
 //   arm 1: GRID  (top-right) <-> HUB
 //   arm 2: HOME  (bot-left)  <-> HUB
 //   arm 3: BATT  (bot-right) <-> HUB
-void Display::drawElbowArm(uint8_t arm, bool toHub, uint16_t color) {
-    if (arm == 0) {
+void Display::drawElbowArm(Arm arm, bool toHub, uint16_t color) {
+    switch (arm) {
+    case Arm::Solar:
         // (58, 115) down to (58, 134), right to (74, 134)
         _tft.fillRect(57, 115, 2, 20, color);
         _tft.fillRect(57, 133, 17, 2, color);
         _tft.fillTriangle(74, 134, 68, 130, 68, 138, color);
-    } else if (arm == 1) {
+        break;
+    case Arm::Grid:
         // (182, 115) down to (182, 134), left to (165, 134)
         _tft.fillRect(181, 115, 2, 20, color);
         _tft.fillRect(165, 133, 18, 2, color);
         if (toHub) _tft.fillTriangle(165, 134, 171, 130, 171, 138, color);
         else       _tft.fillTriangle(182, 115, 178, 121, 186, 121, color);
-    } else if (arm == 2) {
+        break;
+    case Arm::Home:
         // (74, 152) left to (58, 152), down to (58, 170)
         _tft.fillRect(57, 151, 18, 2, color);
         _tft.fillRect(57, 151, 2, 20, color);
         _tft.fillTriangle(58, 170, 54, 164, 62, 164, color);
-    } else if (arm == 3) {
+        break;
+    case Arm::Batt:
         // (165, 152) right to (182, 152), down to (182, 170)
         _tft.fillRect(165, 151, 18, 2, color);
         _tft.fillRect(181, 151, 2, 20, color);
         if (toHub) _tft.fillTriangle(165, 152, 171, 148, 171, 156, color);
         else       _tft.fillTriangle(182, 170, 178, 164, 186, 164, color);
+        break;
     }
 }
 
-void Display::redrawArm(uint8_t arm, bool visible, bool toHub,
+void Display::redrawArm(Arm arm, bool visible, bool toHub,
                         uint16_t color, ArrowCache& c)
 {
     if (c.drawn == visible && c.dir == toHub && c.color == color) return;
@@ -350,10 +355,10 @@ void Display::updateFlow(const InverterData& inv, const UiStatus& ui) {
     flowArms(inv, a);
     uint16_t gc = toneColor(inv.gridPower    >= 0 ? Tone::Export : Tone::Import);
     uint16_t bc = toneColor(inv.batteryPower >= 0 ? Tone::Charge : Tone::Discharge);
-    redrawArm(0, a.pv,   true,        CLR_PV,        _arPv);
-    redrawArm(1, a.grid, a.gridToHub, gc,            _arGrid);
-    redrawArm(2, a.home, false,       ILI9341_WHITE, _arHome);
-    redrawArm(3, a.batt, a.battToHub, bc,            _arBatt);
+    redrawArm(Arm::Solar, a.pv,   true,        CLR_PV,        _arPv);
+    redrawArm(Arm::Grid,  a.grid, a.gridToHub, gc,            _arGrid);
+    redrawArm(Arm::Home,  a.home, false,       ILI9341_WHITE, _arHome);
+    redrawArm(Arm::Batt,  a.batt, a.battToHub, bc,            _arBatt);
 
     ButtonText b;
     flowButton(inv, ui, b);
@@ -472,7 +477,7 @@ bool Display::pollTouch() {
     int16_t tx = _touch.tapX(), ty = _touch.tapY();
     if (_touch.cal().valid && tx >= 0) {             // calibrated: use regions
         if (ty < TAB_H) {
-            setTab(tx < TAB_FLOW_X1 ? TAB_FLOW : TAB_SYS);
+            if (tx < TAB_SYS_X1) setTab(tx < TAB_FLOW_X1 ? TAB_FLOW : TAB_SYS);
             return false;
         }
         bool inBtn = _tab == TAB_FLOW && tx >= BTN_X && tx < BTN_X + BTN_W

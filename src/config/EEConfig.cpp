@@ -1,6 +1,5 @@
 #include "config/EEConfig.h"
 #include <EEPROM.h>
-#include <ESP8266WiFi.h>
 
 void EEConfig::begin() {
     EEPROM.begin(EE_SIZE);
@@ -16,45 +15,34 @@ void EEConfig::readEE(int off, int len, char* dst) {
     dst[i] = '\0';
 }
 
+bool EEConfig::writeEEByte(int off, uint8_t b) {
+    if (EEPROM.read(off) == b) return false;
+    EEPROM.write(off, b);
+    return true;
+}
+
 // Writes only bytes that actually differ; returns true if anything changed.
 bool EEConfig::writeEE(int off, int len, const char* v) {
     bool changed = false;
     int vlen = strlen(v);
     for (int i = 0; i < len; i++) {
         uint8_t b = i < vlen ? (uint8_t)v[i] : 0;
-        if (EEPROM.read(off + i) != b) { EEPROM.write(off + i, b); changed = true; }
+        changed |= writeEEByte(off + i, b);
     }
     return changed;
 }
 
-int16_t EEConfig::readEE16(int off) {
-    uint16_t v = (uint16_t)EEPROM.read(off) | ((uint16_t)EEPROM.read(off + 1) << 8);
-    return (int16_t)v;
-}
-
-bool EEConfig::writeEE16(int off, int16_t v) {
-    bool changed = false;
-    uint16_t u = (uint16_t)v;
-    for (int i = 0; i < 2; i++) {
-        uint8_t b = (uint8_t)(u >> (8 * i));
-        if (EEPROM.read(off + i) != b) { EEPROM.write(off + i, b); changed = true; }
-    }
-    return changed;
-}
-
-int32_t EEConfig::readEE32(int off) {
+uint32_t EEConfig::readEEUint(int off, uint8_t bytes) {
     uint32_t v = 0;
-    for (int i = 0; i < 4; i++) v |= (uint32_t)EEPROM.read(off + i) << (8 * i);
-    return (int32_t)v;
+    for (uint8_t i = 0; i < bytes; i++)
+        v |= (uint32_t)EEPROM.read(off + i) << (8 * i);
+    return v;
 }
 
-bool EEConfig::writeEE32(int off, int32_t v) {
+bool EEConfig::writeEEUint(int off, uint8_t bytes, uint32_t v) {
     bool changed = false;
-    uint32_t u = (uint32_t)v;
-    for (int i = 0; i < 4; i++) {
-        uint8_t b = (uint8_t)(u >> (8 * i));
-        if (EEPROM.read(off + i) != b) { EEPROM.write(off + i, b); changed = true; }
-    }
+    for (uint8_t i = 0; i < bytes; i++)
+        changed |= writeEEByte(off + i, (uint8_t)(v >> (8 * i)));
     return changed;
 }
 
@@ -83,7 +71,10 @@ bool EEConfig::load() {
     if (m[0] != '\0') setMode(m);
     if ((v = readEE32(EE_CHARGE_POWER)) != -1) _chargePower = v;
     if ((v = readEE32(EE_AUTO_LIMIT))   != -1) _autoLimit   = v;
-    WiFi.hostname(_name);
+    if ((v = readEE32(EE_SOC_MIN))      != -1) _socMin      = v;
+    if ((v = readEE32(EE_SOC_MAX))      != -1) _socMax      = v;
+    if ((v = readEE32(EE_TOPUP_POWER))  != -1) _topupPower  = v;
+    if ((v = readEE32(EE_BATT_CAP_WH))  != -1) setBattCapWh(v < 0 ? 0 : (uint32_t)v);
     return true;
 }
 
@@ -95,15 +86,13 @@ void EEConfig::save() {
     changed |= writeEE(EE_PORT, EE_PORT_LEN, _port);
     changed |= writeEE(EE_USER, EE_USER_LEN, _user);
     changed |= writeEE(EE_PASS, EE_PASS_LEN, _pass);
-    if (EEPROM.read(EE_INVERTER_MODEL) != 2) { EEPROM.write(EE_INVERTER_MODEL, 2); changed = true; }
-    if (EEPROM.read(EE_TFT_MODEL)      != 1) { EEPROM.write(EE_TFT_MODEL, 1);      changed = true; }
+    changed |= writeEEByte(EE_INVERTER_MODEL, 2);
+    changed |= writeEEByte(EE_TFT_MODEL,      1);
     changed |= writeEE32(EE_BSAVE_DELTA,   _bsaveDelta);
     changed |= writeEE32(EE_BSAVE_MAX,     _bsaveMax);
     changed |= writeEE32(EE_IDLE_LAPSE_MS, _idleLapseMs);
-    uint8_t calFlag = _touchCal.valid ? 1 : 0;
-    uint8_t calSwap  = _touchCal.swap  ? 1 : 0;
-    if (EEPROM.read(EE_TOUCH_CAL)     != calFlag) { EEPROM.write(EE_TOUCH_CAL, calFlag);        changed = true; }
-    if (EEPROM.read(EE_TOUCH_CAL + 1) != calSwap) { EEPROM.write(EE_TOUCH_CAL + 1, calSwap);    changed = true; }
+    changed |= writeEEByte(EE_TOUCH_CAL,     _touchCal.valid ? 1 : 0);
+    changed |= writeEEByte(EE_TOUCH_CAL + 1, _touchCal.swap  ? 1 : 0);
     changed |= writeEE16(EE_TOUCH_CAL + 2, _touchCal.xLo);
     changed |= writeEE16(EE_TOUCH_CAL + 4, _touchCal.xHi);
     changed |= writeEE16(EE_TOUCH_CAL + 6, _touchCal.yLo);
@@ -111,5 +100,9 @@ void EEConfig::save() {
     changed |= writeEE(EE_MODE, EE_MODE_LEN, _mode);
     changed |= writeEE32(EE_CHARGE_POWER, _chargePower);
     changed |= writeEE32(EE_AUTO_LIMIT,   _autoLimit);
+    changed |= writeEE32(EE_SOC_MIN,      _socMin);
+    changed |= writeEE32(EE_SOC_MAX,      _socMax);
+    changed |= writeEE32(EE_TOPUP_POWER,  _topupPower);
+    changed |= writeEE32(EE_BATT_CAP_WH,  _battCapWh);
     if (changed) EEPROM.commit();   // commit rewrites a whole flash sector
 }

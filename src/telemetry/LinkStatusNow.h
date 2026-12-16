@@ -6,14 +6,15 @@
 #include "util/HeapStats.h"
 
 // Firmware-only: samples the live device facts for fillStateJson()
-inline LinkStatus linkStatusNow(bool mqttOk) {
+inline LinkStatus linkStatusNow(bool mqttOk, uint32_t battCapWh = 0) {
     LinkStatus s;
-    s.wifiOk   = WiFi.isConnected();
-    s.mqttOk   = mqttOk;
-    s.uptimeMs = millis();
-    s.freeHeap = heapStats.freeHeap;
-    s.maxBlock = heapStats.maxBlock;
-    s.heapFrag = heapStats.frag;
+    s.wifiOk    = WiFi.isConnected();
+    s.mqttOk    = mqttOk;
+    s.uptimeMs  = millis();
+    s.freeHeap  = heapStats.freeHeap;
+    s.maxBlock  = heapStats.maxBlock;
+    s.battCapWh = battCapWh;
+    s.heapFrag  = heapStats.frag;
     return s;
 }
 

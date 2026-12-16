@@ -32,6 +32,7 @@ public:
 private:
     enum Tab : uint8_t { TAB_FLOW = 0, TAB_SYS = 1 };
     enum Align : uint8_t { AL_LEFT, AL_CENTER, AL_RIGHT };
+    enum class Arm : uint8_t { Solar = 0, Grid, Home, Batt };
 
     Adafruit_ILI9341 _tft;
     TouchInput       _touch;
@@ -98,8 +99,8 @@ private:
     void drawHintLine(const char* text);
     void redrawCard(int16_t x, int16_t y, const CardText& t, CardCache& c);
     void redrawHub(const HubText& t);
-    void drawElbowArm(uint8_t arm, bool toHub, uint16_t color);
-    void redrawArm(uint8_t arm, bool visible, bool toHub,
+    void drawElbowArm(Arm arm, bool toHub, uint16_t color);
+    void redrawArm(Arm arm, bool visible, bool toHub,
                    uint16_t color, ArrowCache& c);
     void redrawButton(const ButtonText& b);
     void printOver(int16_t x0, int16_t x1, int16_t y, uint8_t size,

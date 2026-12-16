@@ -2,6 +2,7 @@
 #define SOFAR_INVERTER_DERIVED_H
 
 #include <stdint.h>
+#include "Tuning.h"
 #include "inverter/InverterData.h"
 
 // Values computed from raw registers. Calculated once, here, and published,
@@ -51,6 +52,49 @@ inline void inverterDeriveFast(InverterData& d) {
 
 inline void inverterDeriveEnergy(InverterData& d) {
     d.selfSufficiency = selfSufficiencyPct(d.todayConsumption, d.todayImport);
+}
+
+struct BatteryEta {
+    int32_t minutes   = -1;   // -1 = unavailable (idle / unset capacity / at target)
+    uint8_t targetSoc = 0;    // % goal being timed (socMax/100 chg, socMin/0 dis)
+    bool    charging  = false;
+};
+
+// Linear time-to-target/floor estimate from current SOC, net battery power, and
+// user-configured usable capacity (Wh). Computed once here and published.
+inline BatteryEta computeBatteryEta(uint16_t soc, int32_t battPowerW,
+                                    uint32_t capacityWh, bool saverActive,
+                                    uint8_t socMin, uint8_t socMax)
+{
+    BatteryEta out;
+    if (capacityWh == 0) return out;
+    uint16_t cur = soc > 100 ? 100 : soc;
+    if (battPowerW >= BATT_ETA_MIN_W) {
+        uint8_t target = (saverActive && socMin > 0 && cur < socMax) ? socMax : 100;
+        out.targetSoc = target;
+        out.charging  = true;
+        if (cur >= target) return out;
+        uint64_t whLeft = ((uint64_t)(target - cur) * capacityWh) / 100ULL;
+        uint64_t mins   = (whLeft * 60ULL + (uint64_t)(battPowerW / 2)) / (uint64_t)battPowerW;
+        if (mins < 1) mins = 1;
+        if (mins > BATT_ETA_MAX_MIN) mins = BATT_ETA_MAX_MIN;
+        out.minutes = (int32_t)mins;
+        return out;
+    }
+    if (battPowerW <= -BATT_ETA_MIN_W) {
+        int32_t disW  = -battPowerW;
+        uint8_t floor = (saverActive && socMin > 0 && cur > socMin) ? socMin : 0;
+        out.targetSoc = floor;
+        out.charging  = false;
+        if (cur <= floor) return out;
+        uint64_t whLeft = ((uint64_t)(cur - floor) * capacityWh) / 100ULL;
+        uint64_t mins   = (whLeft * 60ULL + (uint64_t)(disW / 2)) / (uint64_t)disW;
+        if (mins < 1) mins = 1;
+        if (mins > BATT_ETA_MAX_MIN) mins = BATT_ETA_MAX_MIN;
+        out.minutes = (int32_t)mins;
+        return out;
+    }
+    return out;
 }
 
 #endif // SOFAR_INVERTER_DERIVED_H

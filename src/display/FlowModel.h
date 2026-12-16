@@ -32,6 +32,9 @@ struct UiStatus {
     bool        saverNative   = false;
     int32_t     saverMaxPower = 0;
     int32_t     saverTarget   = 0;
+    uint8_t     socMin        = 0;
+    uint8_t     socMax        = 0;
+    bool        socRecharging = false;
     const char* strategyName  = "off";
     const char* modeName      = "auto";
     const char* serial        = "";
@@ -155,6 +158,12 @@ inline void flowButton(const InverterData& d, const UiStatus& s, ButtonText& b) 
     if (!fmPassiveOk(d))
         snprintf(b.line2, sizeof(b.line2), "WARN: NOT IN PASSIVE (mode %u)",
                  (unsigned)d.workingMode);
+    else if (s.saverActive && s.socMin > 0 && s.socRecharging && s.saverTarget > 0)
+        snprintf(b.line2, sizeof(b.line2), "TOPUP %ldW -> %u%% (<=%u%%)",
+                 (long)s.saverTarget, (unsigned)s.socMax, (unsigned)s.socMin);
+    else if (s.saverActive && s.socMin > 0 && !s.socRecharging)
+        snprintf(b.line2, sizeof(b.line2), "SOC %u..%u%%  DISCHG OK",
+                 (unsigned)s.socMin, (unsigned)s.socMax);
     else if (s.saverActive && s.saverNative)
         snprintf(b.line2, sizeof(b.line2), "NATIVE [0..%ldkW]  PASSIVE",
                  (long)(s.saverMaxPower / 1000));

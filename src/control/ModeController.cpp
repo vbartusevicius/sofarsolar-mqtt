@@ -1,5 +1,6 @@
 #include "control/ModeController.h"
 #include "util/AppLog.h"
+#include "util/Clamp.h"
 
 void ModeController::persist() {
     _cfg.setMode(::modeName(_mode));
@@ -8,9 +9,18 @@ void ModeController::persist() {
     _cfg.save();   // dirty-checked: a repeated command commits nothing
 }
 
+void ModeController::persistSocRange() {
+    _cfg.setBsaveSocMin(_bs.socMin());
+    _cfg.setBsaveSocMax(_bs.socMax());
+    _cfg.setBsaveTopupW(_bs.topupPower());
+    _cfg.save();
+}
+
 void ModeController::restore() {
-    _chargePower = _cfg.chargePower();
-    _autoLimit   = _cfg.autoLimit() > 0 ? _cfg.autoLimit() : AUTO_LIMIT_DEFAULT;
+    _chargePower = clampVal<int32_t>(_cfg.chargePower(), -BSAVE_MAX_POWER, BSAVE_MAX_POWER);
+    _autoLimit   = _cfg.autoLimit() > 0
+                   ? clampVal<int32_t>(_cfg.autoLimit(), AUTO_LIMIT_MIN, BSAVE_MAX_POWER)
+                   : AUTO_LIMIT_DEFAULT;
     Mode m = Mode::Auto;
     char lb[64];
     if (!modeParse(_cfg.mode(), m)) {
@@ -53,12 +63,14 @@ void ModeController::setMode(Mode m) {
 }
 
 void ModeController::setCharge(int32_t watts) {
-    _chargePower = watts;
+    _chargePower = clampVal<int32_t>(watts, -BSAVE_MAX_POWER, BSAVE_MAX_POWER);
     setMode(Mode::Charge);
 }
 
 void ModeController::setAuto(int32_t limit) {
-    _autoLimit = limit > 0 ? limit : AUTO_LIMIT_DEFAULT;
+    _autoLimit = limit > 0
+                 ? clampVal<int32_t>(limit, AUTO_LIMIT_MIN, BSAVE_MAX_POWER)
+                 : AUTO_LIMIT_DEFAULT;
     setMode(Mode::Auto);
 }
 
@@ -73,7 +85,10 @@ void ModeController::apply(const Command& c) {
     case CmdKind::SetMode:     setMode(c.mode); break;
     case CmdKind::SaverSwitch: setMode(modeForSaverSwitch(_mode, c.on)); break;
     case CmdKind::SaverToggle: setMode(modeForSaverSwitch(_mode, !saverActive())); break;
-    case CmdKind::SetCharge:   setCharge(c.value); break;
-    case CmdKind::SetAuto:     setAuto(c.value); break;
+    case CmdKind::SetCharge:     setCharge(c.value); break;
+    case CmdKind::SetAuto:       setAuto(c.value); break;
+    case CmdKind::SetSocMin:     _bs.setSocMin((uint8_t)c.value); persistSocRange(); break;
+    case CmdKind::SetSocMax:     _bs.setSocMax((uint8_t)c.value); persistSocRange(); break;
+    case CmdKind::SetTopupPower: _bs.setTopupPower(c.value);      persistSocRange(); break;
     }
 }

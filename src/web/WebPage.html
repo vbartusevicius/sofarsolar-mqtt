@@ -1,351 +1,681 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sofar Solar Monitor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23171816'/%3E%3Cpath d='M9 2L4 9h4l-1 5 5-7H8l1-5z' fill='%23dfa033'/%3E%3C/svg%3E">
+<title>Sofar HYD</title>
 <style>
+:root{
+  --bg:#f4f4f1;--surf:#ffffff;--surf2:#ecece7;
+  --line:#dcdcd5;--line2:#c5c5bb;
+  --ink:#171816;--ink2:#555750;--ink3:#82847b;
+  --pv:#b87609;--ok:#166c49;--warn:#b43728;--warn-bg:#fbeceb;--home:#2b598a;
+  --act:#171816;--act-ink:#f4f4f1;
+  --log-bg:#141513;--log-ink:#d4d6ce;
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#111210;--surf:#181917;--surf2:#20221e;
+    --line:#2a2c27;--line2:#3b3e37;
+    --ink:#ecece7;--ink2:#a3a69c;--ink3:#73766d;
+    --pv:#dfa033;--ok:#4ab685;--warn:#e26d5c;--warn-bg:#2a1715;--home:#689cd2;
+    --act:#ecece7;--act-ink:#111210;
+    --log-bg:#0c0d0b;--log-ink:#c8cbc2;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111210;--surf:#181917;--surf2:#20221e;
+  --line:#2a2c27;--line2:#3b3e37;
+  --ink:#ecece7;--ink2:#a3a69c;--ink3:#73766d;
+  --pv:#dfa033;--ok:#4ab685;--warn:#e26d5c;--warn-bg:#2a1715;--home:#689cd2;
+  --act:#ecece7;--act-ink:#111210;
+  --log-bg:#0c0d0b;--log-ink:#c8cbc2;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0b1120;color:#e2e8f0;line-height:1.4}
-.wrap{max-width:1120px;margin:0 auto;padding:14px}
-.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;background:#111827;border:1px solid #1e293b;border-radius:12px;padding:12px 16px;margin-bottom:14px}
-.brand{display:flex;align-items:baseline;gap:10px}
-.brand h1{font-size:1.25rem;font-weight:700;color:#f8fafc;letter-spacing:-.02em}
-.brand .sub{font-size:.75rem;color:#64748b;font-family:monospace}
-.pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:.75rem;font-weight:600;background:#1e293b;color:#cbd5e1;border:1px solid #334155}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.on{background:#22c55e;box-shadow:0 0 6px #22c55e88}.off{background:#ef4444;box-shadow:0 0 6px #ef444488}.warn{background:#eab308}
-.tabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #1e293b;padding-bottom:10px}
-.tab{padding:7px 16px;border-radius:8px;border:1px solid transparent;background:transparent;color:#94a3b8;font-size:.85rem;font-weight:600;cursor:pointer;transition:.15s}
-.tab:hover{color:#e2e8f0;background:#1e293b66}
-.tab.active{background:#1e293b;color:#38bdf8;border-color:#334155}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;
+  background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+.mono,.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* Header: single 56px hairline bar, strictly centered baseline */
+.hdr{background:var(--surf);border-bottom:1px solid var(--line)}
+.hdr-in{
+  max-width:960px;margin:0 auto;padding:0 20px;min-height:56px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+}
+.hdr-l{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:8px}
+.brand h1{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.brand span{font-size:11.5px;color:var(--ink3)}
+.nav{display:flex;align-items:center;gap:4px}
+.nav button{
+  background:none;border:none;border-radius:6px;padding:6px 11px;cursor:pointer;
+  font-size:13px;font-weight:500;color:var(--ink2);line-height:1.2;
+}
+.nav button:hover{color:var(--ink);background:var(--surf2)}
+.nav button.active{color:var(--ink);background:var(--surf2);font-weight:650}
+.hdr-r{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--ink2)}
+.st-pill{display:inline-flex;align-items:center;gap:6px;line-height:1}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.dot.bad{background:var(--warn)}
+.tbtn{
+  background:none;border:1px solid var(--line);border-radius:6px;
+  color:var(--ink2);font-size:12px;padding:5px 10px;cursor:pointer;line-height:1.2;
+}
+.tbtn:hover{border-color:var(--line2);color:var(--ink)}
+
+.wrap{max-width:960px;margin:0 auto;padding:22px 20px 52px}
 .pane{display:none}.pane.active{display:block}
-.cbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;background:#111827;border:1px solid #1e293b;border-radius:12px;padding:12px 16px;margin-bottom:14px}
-.cbar-l,.cbar-r{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.btn-bs{padding:8px 18px;border:none;border-radius:8px;font-size:.9rem;font-weight:700;cursor:pointer;color:#fff;transition:.15s}
-.btn-on{background:#059669;box-shadow:0 0 12px #05966955}.btn-off{background:#991b1b}
-.badge{padding:4px 10px;border-radius:6px;font-size:.78rem;font-weight:600;background:#0f172a;border:1px solid #334155;color:#22d3ee;font-family:monospace}
-.ctrl-inline{display:flex;align-items:center;gap:6px;font-size:.8rem;color:#94a3b8}
-.ctrl-inline select,.ctrl-inline input{padding:5px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#f8fafc;font-size:.82rem;width:105px}
-.ctrl-inline select{width:130px}
-.btn-sm{padding:5px 11px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:.8rem;font-weight:600;cursor:pointer}
-.btn-sm:hover{background:#1d4ed8}
-.flow-grid{display:grid;grid-template-columns:1fr 190px 1fr;gap:12px;align-items:stretch;margin-bottom:14px}
-@media(max-width:760px){.flow-grid{grid-template-columns:1fr}}
-.fcol{display:flex;flex-direction:column;gap:12px}
-.fcard{background:#111827;border:1px solid #1e293b;border-top:3px solid #334155;border-radius:12px;padding:14px;display:flex;flex-direction:column;justify-content:space-between}
-.fcard.solar{border-top-color:#eab308}.fcard.grid-exp{border-top-color:#22c55e}.fcard.grid-imp{border-top-color:#f87171}.fcard.home{border-top-color:#38bdf8}.fcard.batt{border-top-color:#06b6d4}
-.fc-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.fc-title{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8}
-.fc-tag{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:4px;background:#1e293b}
-.fc-val{font-size:1.75rem;font-weight:800;letter-spacing:-.02em;margin:4px 0 8px}
-.fc-sub{display:flex;justify-content:space-between;font-size:.8rem;color:#94a3b8;border-top:1px solid #1e293b;padding-top:7px;margin-top:4px}
-.hub{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:14px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px}
-.hub-title{font-size:.72rem;font-weight:700;letter-spacing:.08em;color:#38bdf8;text-transform:uppercase}
-.hub-self{font-size:1.35rem;font-weight:800;color:#22d3ee}
-.hub-meta{font-size:.75rem;color:#94a3b8;line-height:1.5}
-.bar-wrap{width:100%;height:10px;background:#0f172a;border:1px solid #334155;border-radius:999px;overflow:hidden;margin:6px 0 2px}
-.bar-fill{height:100%;background:#22c55e;transition:width .3s}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:14px}
-.panel{background:#111827;border:1px solid #1e293b;border-radius:12px;padding:14px}
-.panel h2{font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8;border-bottom:1px solid #1e293b;padding-bottom:8px;margin-bottom:10px}
-.tbl{width:100%;border-collapse:collapse;font-size:.83rem}
-.tbl th,.tbl td{padding:6px 4px;text-align:left;border-bottom:1px solid #1e293b66}
-.tbl th{color:#64748b;font-weight:600;font-size:.73rem;text-transform:uppercase}
-.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;color:#f8fafc}
-.tbl th.num{color:#64748b}
-.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
-.scard{background:#111827;border:1px solid #1e293b;padding:10px 12px;border-radius:10px}
-.scard .l{font-size:.68rem;color:#64748b;text-transform:uppercase;letter-spacing:.05em}
-.scard .v{font-size:1.15rem;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
-.fr{display:flex;gap:8px;align-items:center;margin:8px 0}
-.fr label{width:120px;font-size:.82rem;color:#94a3b8}
-.fr input,.fr select{flex:1;padding:6px 10px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-size:.85rem}
-.fr button{padding:7px 16px;border:none;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;font-size:.85rem;font-weight:600}
-.fr button:hover{background:#1d4ed8}
-.g{color:#22c55e}.r{color:#f87171}.y{color:#eab308}.c{color:#22d3ee}.o{color:#fb923c}.w{color:#f8fafc}
-.logbox{background:#070b14;border:1px solid #1e293b;border-radius:8px;padding:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.76rem;color:#cbd5e1;white-space:pre-wrap;max-height:420px;overflow-y:auto}
-</style></head><body><div class="wrap">
 
-<div class="top">
-  <div class="brand">
-    <h1>Sofar Solar HYD</h1>
-    <span class="sub" id="hdr-meta">SN: -- &middot; FW: --</span>
+/* Fault alert (shown only on link/passive problem) */
+.alert{
+  display:none;align-items:center;justify-content:space-between;gap:12px;
+  background:var(--warn-bg);border:1px solid var(--warn);border-radius:8px;
+  padding:10px 14px;margin-bottom:16px;font-size:13px;color:var(--warn);
+}
+.alert.show{display:flex}
+
+/* Shared Swiss Datasheet container */
+.sheet{
+  background:var(--surf);border:1px solid var(--line);border-radius:8px;
+  margin-bottom:16px;overflow:hidden;
+}
+
+/* Editorial Hero + Analog SOC Band + Mode Control Dock */
+.hero{
+  display:grid;grid-template-columns:1fr 270px;gap:24px;align-items:center;
+  padding:20px 22px 18px;
+}
+.h-state{
+  display:inline-flex;align-items:center;gap:7px;
+  font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.07em;color:var(--ink2);
+}
+.h-state i{width:7px;height:7px;border-radius:50%;background:var(--ink3);display:inline-block}
+.h-state.ok{color:var(--ok)}.h-state.ok i{background:var(--ok)}
+.h-state.pv{color:var(--pv)}.h-state.pv i{background:var(--pv)}
+.h-val{font-size:28px;font-weight:650;letter-spacing:-.03em;line-height:1.15;margin-top:4px}
+.h-sub{font-size:12.5px;color:var(--ink2);margin-top:3px}
+.h-sub:empty{display:none}
+
+.soc-blk{text-align:right}
+.soc-big{font-size:44px;font-weight:600;letter-spacing:-.035em;line-height:.95}
+.soc-big span{font-size:18px;color:var(--ink3);margin-left:1px}
+.gauge{margin-top:10px;text-align:left}
+.g-track{position:relative;height:8px;background:var(--surf2);border-radius:4px}
+.g-band{
+  position:absolute;top:0;bottom:0;
+  background:color-mix(in srgb,var(--ok) 24%,transparent);
+  border-left:1.5px solid var(--ok);border-right:1.5px solid var(--ok);
+}
+.g-fill{position:absolute;top:0;bottom:0;left:0;background:var(--ok);border-radius:4px 0 0 4px;opacity:.4}
+.g-needle{
+  position:absolute;top:-3px;bottom:-3px;width:2.5px;border-radius:2px;
+  background:var(--ink);transform:translateX(-50%);
+}
+.g-scale{position:relative;height:15px;margin-top:4px;font-size:10.5px;color:var(--ink3)}
+.g-scale span{position:absolute;transform:translateX(-50%)}
+.g-scale .l0{left:0;transform:none}
+.g-scale .l100{right:0;left:auto;transform:none}
+.g-scale .mk{color:var(--ok);font-weight:650}
+
+.dock{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 22px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--surf2) 38%,var(--surf));
+}
+.seg{display:inline-flex;background:var(--surf2);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.seg button{
+  background:none;border:none;border-radius:4px;padding:6px 13px;cursor:pointer;
+  font-size:12.5px;font-weight:500;color:var(--ink2);line-height:1.2;
+}
+.seg button:hover{color:var(--ink)}
+.seg button.active{background:var(--act);color:var(--act-ink);font-weight:600}
+.ctx{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2)}
+.ctx input{
+  width:88px;padding:5px 8px;border:1px solid var(--line2);border-radius:5px;
+  background:var(--surf);color:var(--ink);font-size:13px;
+}
+.btn{
+  padding:6px 13px;border:1px solid var(--act);border-radius:5px;
+  background:var(--act);color:var(--act-ink);font-size:12.5px;font-weight:600;cursor:pointer;
+}
+.btn-g{
+  padding:5px 10px;border:1px solid var(--line2);border-radius:5px;
+  background:var(--surf);color:var(--ink);font-size:12px;font-weight:500;cursor:pointer;
+}
+.btn-g:hover{background:var(--surf2)}
+
+/* Live 4-Node Instrument Strip + Proportional Balance Sheet */
+.flow-row{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  border-bottom:1px solid var(--line);
+}
+.fnode{padding:14px 20px;border-right:1px solid var(--line)}
+.fnode:last-child{border-right:none}
+.fnode .k{display:flex;align-items:center;justify-content:space-between;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);font-weight:600}
+.fnode .v{font-size:22px;font-weight:650;letter-spacing:-.02em;margin:2px 0}
+.fnode .s{font-size:11.5px;color:var(--ink2)}
+
+.bal{padding:14px 22px 16px;display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.bal-hd{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);margin-bottom:6px}
+.bal-hd b{color:var(--ink);font-weight:650}
+.bar{display:flex;height:10px;background:var(--surf2);border-radius:3px;overflow:hidden;gap:2px}
+.bar i{display:block;height:100%;transition:width .35s}
+.leg{display:flex;flex-wrap:wrap;gap:10px 14px;font-size:11.5px;color:var(--ink2);margin-top:6px}
+.leg span{display:inline-flex;align-items:center;gap:5px}
+.sw{width:7px;height:7px;border-radius:2px;display:inline-block}
+
+/* Today's energy strip + Electrical details table drawer */
+.day-strip{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  background:var(--surf);border:1px solid var(--line);border-radius:8px;
+  overflow:hidden;margin-bottom:16px;
+}
+.dcell{padding:12px 20px;border-right:1px solid var(--line)}
+.dcell:last-child{border-right:none}
+.dcell .k{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
+.dcell .v{font-size:15.5px;font-weight:650;margin-top:2px}
+
+details.drawer{background:var(--surf);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+details.drawer summary{
+  list-style:none;cursor:pointer;padding:12px 20px;
+  display:flex;justify-content:space-between;align-items:center;
+  font-size:13px;font-weight:600;color:var(--ink2);user-select:none;
+}
+details.drawer summary::-webkit-details-marker{display:none}
+details.drawer summary:hover{color:var(--ink)}
+details.drawer[open] summary{border-bottom:1px solid var(--line);color:var(--ink)}
+details.drawer .chv,.adv .chv{
+  width:24px;height:24px;border-radius:5px;border:1px solid var(--line);background:var(--surf2);
+  display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);flex-shrink:0;
+}
+details.drawer .chv svg,.adv .chv svg{transition:transform .16s ease}
+details.drawer[open] .chv svg,.adv[open] .chv svg{transform:rotate(180deg)}
+details.drawer summary:hover .chv,.adv summary:hover .chv{border-color:var(--line2);color:var(--ink)}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px;padding:18px 20px}
+.dsec h3{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);margin-bottom:8px}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:5px 2px;border-bottom:1px dotted var(--line);text-align:left}
+.tbl tr:last-child td{border-bottom:none}
+.tbl th{color:var(--ink3);font-weight:500;font-size:11px}
+.tbl td.num,.tbl th.num{text-align:right}
+.tbl td:first-child{color:var(--ink2)}
+
+/* Settings: Editorial 2-column specification sheets */
+.sec{
+  display:grid;grid-template-columns:255px 1fr;gap:28px;align-items:start;
+  padding:20px 22px;border-bottom:1px solid var(--line);
+}
+.sec:last-child{border-bottom:none}
+.sec h2{font-size:14px;font-weight:650}
+.sec p{font-size:12.5px;color:var(--ink2);margin-top:4px}
+.fr{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:9px 0;border-bottom:1px solid var(--line);
+}
+.fr:last-of-type{border-bottom:none}
+.fl{flex:1;min-width:0}
+.fl label,.fl .fn{display:block;font-size:13px;font-weight:500;color:var(--ink)}
+.fl small{display:block;font-size:11.5px;color:var(--ink3);margin-top:1px;line-height:1.35}
+.adv{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.adv summary{
+  list-style:none;cursor:pointer;font-size:12px;font-weight:600;color:var(--ink2);
+  display:flex;justify-content:space-between;align-items:center;padding:4px 0;user-select:none;
+}
+.adv summary::-webkit-details-marker{display:none}
+.adv[open] summary{margin-bottom:4px;color:var(--ink)}
+.fr input[type=number],.fr input[type=text],.fr input[type=password],.fr input:not([type]){
+  width:185px;padding:6px 9px;border:1px solid var(--line2);border-radius:5px;
+  background:var(--bg);color:var(--ink);font-size:13px;
+}
+.fr input[type=number]{width:130px;text-align:right}
+.fr input[readonly]{border-color:transparent;background:transparent;color:var(--ink2);padding-right:0;text-align:right}
+.fr input[type=file]{font-size:12px;color:var(--ink2);max-width:220px}
+.f-act{display:flex;align-items:center;gap:12px;margin-top:14px}
+.msg{font-size:12px;color:var(--ok);min-height:16px}
+.msg.err{color:var(--warn)}
+
+/* System diagnostics */
+.kv-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));
+  gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;
+  overflow:hidden;margin-bottom:16px;
+}
+.kv{background:var(--surf);padding:11px 14px}
+.kv .k{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink3)}
+.kv .v{font-size:13.5px;font-weight:600;margin-top:3px}
+.kv .v.ok{color:var(--ok)}.kv .v.warn{color:var(--warn)}
+.log-hdr{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:12px 18px;border-bottom:1px solid var(--line);
+}
+.log-hdr h2{font-size:13.5px;font-weight:650}
+.logbox{
+  background:var(--log-bg);color:var(--log-ink);padding:14px 18px;
+  font-size:12px;line-height:1.55;white-space:pre-wrap;max-height:420px;overflow-y:auto;
+}
+
+@media(max-width:800px){
+  .hero{grid-template-columns:1fr;gap:16px}
+  .soc-blk{text-align:left}
+  .flow-row{grid-template-columns:1fr 1fr}
+  .fnode{border-bottom:1px solid var(--line)}
+  .fnode:nth-child(2n){border-right:none}
+  .fnode:nth-last-child(-n+2){border-bottom:none}
+  .bal{grid-template-columns:1fr;gap:14px}
+  .day-strip{grid-template-columns:1fr 1fr}
+  .dcell{border-bottom:1px solid var(--line)}
+  .dcell:nth-child(2n){border-right:none}
+  .dcell:nth-last-child(-n+2){border-bottom:none}
+  .sec{grid-template-columns:1fr;gap:14px}
+}
+</style></head><body>
+
+<header class="hdr"><div class="hdr-in">
+  <div class="hdr-l">
+    <div class="brand"><h1>Sofar HYD</h1><span class="mono" id="hdr-meta">--</span></div>
+    <nav class="nav" aria-label="Primary">
+      <button class="active" id="tb0" onclick="sw(0)">Overview</button>
+      <button id="tb1" onclick="sw(1)">Settings</button>
+      <button id="tb2" onclick="sw(2)">System</button>
+    </nav>
   </div>
-  <div class="pills">
-    <span class="pill"><span class="dot" id="dw"></span>WiFi</span>
-    <span class="pill"><span class="dot" id="dr"></span>RS485</span>
-    <span class="pill"><span class="dot" id="dm"></span>MQTT</span>
-    <span class="pill"><span class="dot" id="dp"></span><span id="dpt">Passive</span></span>
+  <div class="hdr-r">
+    <span class="st-pill"><i class="dot" id="hdot"></i><span id="htxt">Online · Passive</span></span>
+    <button class="tbtn" id="thb" onclick="toggleTheme()">Dark</button>
   </div>
-</div>
+</div></header>
 
-<div class="tabs">
-  <button class="tab active" onclick="sw(0)" id="tb0">Overview</button>
-  <button class="tab" onclick="sw(1)" id="tb1">Settings</button>
-  <button class="tab" onclick="sw(2)" id="tb2">System &amp; Log</button>
-</div>
+<main class="wrap">
+  <div class="alert" id="alrt"><span id="alrt-txt"></span><span class="mono" id="alrt-code"></span></div>
 
-<div class="pane active" id="pn0">
-  <div class="cbar">
-    <div class="cbar-l">
-      <button id="bsb" class="btn-bs btn-off" onclick="tb()">Battery Saver: --</button>
-      <span class="badge" id="bst">Strategy: --</span>
-    </div>
-    <div class="cbar-r">
-      <div class="ctrl-inline"><span>Mode</span>
-        <select id="cm" onchange="sm(this.value)">
-          <option value="auto">Auto</option>
-          <option value="battery_saver">Battery Saver</option>
-          <option value="charge">Charge / Dischg</option>
-          <option value="standby">Standby</option>
-        </select>
+  <section class="pane active" id="pn0">
+    <div class="sheet">
+      <div class="hero">
+        <div>
+          <div class="h-state" id="h-state"><i></i><span id="h-stxt">Waiting</span></div>
+          <div class="h-val num" id="h-val">--</div>
+          <div class="h-sub mono" id="h-sub"></div>
+        </div>
+        <div class="soc-blk">
+          <div class="soc-big num" id="h-soc">--<span>%</span></div>
+          <div class="gauge">
+            <div class="g-track">
+              <div class="g-band" id="gb"></div>
+              <div class="g-fill" id="gf"></div>
+              <div class="g-needle" id="gn"></div>
+            </div>
+            <div class="g-scale mono">
+              <span class="l0" id="gl0">0%</span>
+              <span class="mk" id="gm-lo"></span>
+              <span class="mk" id="gm-hi"></span>
+              <span class="l100" id="gl100">100%</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="ctrl-inline"><span>Charge W</span>
-        <input id="cp" type="number" min="-20000" max="20000" step="100" value="0">
-        <button class="btn-sm" onclick="sc()">Set</button>
-      </div>
-      <div class="ctrl-inline"><span>Auto Limit W</span>
-        <input id="al" type="number" min="100" max="20000" step="100" value="16384">
-        <button class="btn-sm" onclick="sa()">Set</button>
-      </div>
-    </div>
-  </div>
 
-  <div class="flow-grid">
-    <div class="fcol">
-      <div class="fcard solar">
-        <div class="fc-hdr"><span class="fc-title">Solar PV</span><span class="fc-tag y" id="f-pv-day">0.0 kWh today</span></div>
-        <div class="fc-val y" id="f-pv-w">0 W</div>
-        <div class="fc-sub"><span id="f-pv1">PV1: 0 W (0 V)</span><span id="f-pv2">PV2: 0 W (0 V)</span></div>
-      </div>
-      <div class="fcard home">
-        <div class="fc-hdr"><span class="fc-title">Home Load</span><span class="fc-tag c" id="f-hm-self">Self 100%</span></div>
-        <div class="fc-val w" id="f-hm-w">0 W</div>
-        <div class="fc-sub"><span id="f-hm-day">Used today: 0.00 kWh</span><span id="f-hm-src">From grid: 0.00 kWh</span></div>
-      </div>
-    </div>
-
-    <div class="hub">
-      <div class="hub-title">Inverter Hub</div>
-      <div class="hub-self" id="f-inv-self">0 W</div>
-      <div style="font-size:.7rem;color:#64748b">Self-Consumption / Loss</div>
-      <div class="hub-meta" id="f-inv-meta">AC Out: 0 W<br>Temp: -- &deg;C / HS: -- &deg;C<br>State: --</div>
-    </div>
-
-    <div class="fcol">
-      <div class="fcard grid-exp" id="f-gr-card">
-        <div class="fc-hdr"><span class="fc-title">Grid (3-Phase)</span><span class="fc-tag g" id="f-gr-dir">IDLE</span></div>
-        <div class="fc-val g" id="f-gr-w">0 W</div>
-        <div class="fc-sub"><span id="f-gr-v">-- / -- / -- V</span><span id="f-gr-io">In 0.0 &middot; Out 0.0 kWh</span></div>
-      </div>
-      <div class="fcard batt">
-        <div class="fc-hdr"><span class="fc-title">Battery</span><span class="fc-tag c" id="f-bt-dir">IDLE</span></div>
-        <div class="fc-val c" id="f-bt-w">0 W</div>
-        <div class="bar-wrap"><div class="bar-fill" id="f-bt-bar" style="width:0%"></div></div>
-        <div class="fc-sub"><span id="f-bt-soc">SOC: --% (&ndash; &deg;C)</span><span id="f-bt-io">In 0.0 &middot; Out 0.0 kWh</span></div>
+      <div class="dock">
+        <div class="seg" role="group" aria-label="Operating mode">
+          <button id="m-auto" onclick="sm('auto')">Auto</button>
+          <button id="m-battery_saver" onclick="sm('battery_saver')">Battery Saver</button>
+          <button id="m-charge" onclick="sm('charge')">Charge</button>
+          <button id="m-standby" onclick="sm('standby')">Standby</button>
+        </div>
+        <div class="ctx">
+          <span id="ctx-bs" style="display:none;align-items:center;gap:8px"><span id="ctx-bs-txt"></span><button class="btn-g" onclick="sw(1)">Adjust range</button></span>
+          <span id="ctx-chg" style="display:none;align-items:center;gap:6px">
+            <span>Target W</span><input id="cp" class="num" type="number" min="-20000" max="20000" step="100" value="0">
+            <button class="btn" onclick="sc()">Apply</button>
+            <button class="btn-g" onclick="qchg(-2000)">-2k</button>
+            <button class="btn-g" onclick="qchg(2000)">+2k</button>
+            <button class="btn-g" onclick="qchg(4000)">+4k</button>
+          </span>
+          <span id="ctx-auto" style="display:none;align-items:center;gap:6px">
+            <span>Limit W</span><input id="al" class="num" type="number" min="100" max="20000" step="100" value="16384">
+            <button class="btn" onclick="sa()">Apply</button>
+          </span>
+          <span id="ctx-stby" style="display:none">Battery held at 0 W</span>
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="dgrid">
-    <div class="panel">
-      <h2>Solar MPPT Strings</h2>
-      <table class="tbl">
-        <thead><tr><th>String</th><th class="num">Voltage</th><th class="num">Current</th><th class="num">Power</th></tr></thead>
-        <tbody id="tb-pv"></tbody>
-      </table>
-    </div>
-    <div class="panel">
-      <h2>3-Phase Grid &amp; Inverter</h2>
-      <table class="tbl">
-        <thead><tr><th>Parameter</th><th class="num">Value</th></tr></thead>
-        <tbody id="tb-gr"></tbody>
-      </table>
-    </div>
-    <div class="panel">
-      <h2>Battery Packs</h2>
-      <table class="tbl">
-        <thead><tr><th>Metric</th><th class="num">Pack 1</th><th class="num">Pack 2</th></tr></thead>
-        <tbody id="tb-bt"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
+    <div class="sheet">
+      <div class="flow-row">
+        <div class="fnode">
+          <div class="k"><span>Solar PV</span><span class="mono" id="d-pv"></span></div>
+          <div class="v num" style="color:var(--pv)" id="f-pv">0 W</div>
+          <div class="s mono" id="f-pv-s">Today 0.0 kWh</div>
+        </div>
+        <div class="fnode">
+          <div class="k"><span id="f-gr-k">Grid</span><span class="mono" id="d-gr"></span></div>
+          <div class="v num" id="f-gr">0 W</div>
+          <div class="s mono" id="f-gr-s">-- V · -- Hz</div>
+        </div>
+        <div class="fnode">
+          <div class="k"><span id="f-bt-k">Battery</span><span class="mono" id="d-bt"></span></div>
+          <div class="v num" id="f-bt">0 W</div>
+          <div class="s mono" id="f-bt-s">SOC --% · -- °C</div>
+        </div>
+        <div class="fnode">
+          <div class="k"><span>Home Load</span><span class="mono" id="d-hm"></span></div>
+          <div class="v num" id="f-hm">0 W</div>
+          <div class="s mono" id="f-hm-s">--% self-powered</div>
+        </div>
+      </div>
 
-<div class="pane" id="pn1">
-  <div class="dgrid">
-    <div class="panel">
-      <h2>Battery Saver Tuning</h2>
-      <div class="fr"><label>Drift Hysteresis W</label><input id="td" type="number" min="20" max="2000" step="10" value="100"></div>
-      <div class="fr"><label>Max Charge W</label><input id="tm" type="number" min="0" max="20000" step="100" value="20000"></div>
-      <div class="fr"><label>Idle Lapse min</label><input id="tl" type="number" min="1" max="60" step="1" value="10"></div>
-      <div class="fr"><label>Inverter Timeout</label><span id="tk" class="badge">-</span></div>
-      <div class="fr"><button onclick="st()">Apply &amp; Save</button></div>
-    </div>
-
-    <div class="panel">
-      <h2>MQTT &amp; Device Identity</h2>
-      <form id="sf" onsubmit="return ss()">
-        <div class="fr"><label>Device Name</label><input id="sd" name="deviceName"></div>
-        <div class="fr"><label>MQTT Host</label><input id="sh" name="mqtthost"></div>
-        <div class="fr"><label>MQTT Port</label><input id="sp" name="mqttport"></div>
-        <div class="fr"><label>MQTT User</label><input id="su" name="mqttuser"></div>
-        <div class="fr"><label>MQTT Password</label><input id="sw" name="mqttpass" type="password"></div>
-        <div class="fr"><button type="submit">Save &amp; Reboot</button></div>
-      </form>
+      <div class="bal">
+        <div>
+          <div class="bal-hd"><span>Sources (In)</span><b class="mono" id="in-tot">0 W</b></div>
+          <div class="bar" id="bar-in"></div>
+          <div class="leg mono" id="leg-in"></div>
+        </div>
+        <div>
+          <div class="bal-hd"><span>Uses (Out)</span><b class="mono" id="out-tot">0 W</b></div>
+          <div class="bar" id="bar-out"></div>
+          <div class="leg mono" id="leg-out"></div>
+        </div>
+      </div>
     </div>
 
-    <div class="panel">
-      <h2>Firmware Update</h2>
-      <div class="fr"><label>Running Version</label><input id="fvw" readonly style="border:none;font-family:monospace"></div>
-      <div class="fr"><label>Firmware (.bin)</label><input id="fwf" type="file" accept=".bin"></div>
-      <div class="fr"><label>Status</label><span id="fup" class="badge">idle</span><button onclick="uf()">Upload &amp; Flash</button></div>
+    <div class="day-strip">
+      <div class="dcell"><div class="k">Solar Today</div><div class="v num" id="t-pv">0.0 kWh</div></div>
+      <div class="dcell"><div class="k">Home Today</div><div class="v num" id="t-hm">0.0 kWh</div></div>
+      <div class="dcell"><div class="k">Grid In / Out</div><div class="v num" id="t-gr">0.0 / 0.0 kWh</div></div>
+      <div class="dcell"><div class="k">Battery In / Out</div><div class="v num" id="t-bt">0.0 / 0.0 kWh</div></div>
     </div>
 
-    <div class="panel">
-      <h2>LCD Touchscreen</h2>
-      <div class="fr"><label>Calibration</label><span id="tcs" class="badge">-</span></div>
-      <div class="fr"><label>Wizard</label><button onclick="tc()">Calibrate Now</button></div>
-      <p style="font-size:.76rem;color:#64748b;margin-top:6px">Tap the 3 crosshairs on the LCD, or hold the screen for 4 seconds at any time.</p>
-    </div>
-  </div>
-</div>
+    <details class="drawer">
+      <summary><span>Electrical details (MPPT strings, 3-phase grid, battery packs)</span><span class="chv"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span></summary>
+      <div class="dgrid">
+        <div class="dsec"><h3>Solar MPPT Strings</h3><table class="tbl"><thead><tr><th>String</th><th class="num">Voltage</th><th class="num">Current</th><th class="num">Power</th></tr></thead><tbody id="tb-pv"></tbody></table></div>
+        <div class="dsec"><h3>3-Phase Grid &amp; Inverter</h3><table class="tbl"><thead><tr><th>Parameter</th><th class="num">Value</th></tr></thead><tbody id="tb-gr"></tbody></table></div>
+        <div class="dsec"><h3>Battery Packs</h3><table class="tbl"><thead id="th-bt"></thead><tbody id="tb-bt"></tbody></table></div>
+      </div>
+    </details>
+  </section>
 
-<div class="pane" id="pn2">
-  <div class="sgrid" id="sg"></div>
-  <div class="panel">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h2 style="border:none;margin:0;padding:0">System Log</h2>
-      <button class="btn-sm" onclick="ul()">Refresh</button>
-    </div>
-    <div class="logbox" id="lb">Loading...</div>
-  </div>
-</div>
+  <section class="pane" id="pn1">
+    <div class="sheet">
+      <div class="sec">
+        <div><h2>Battery Saver Policy</h2><p>Controls the battery SOC operating window and power limits while in Battery Saver mode.</p></div>
+        <div>
+          <div class="fr"><div class="fl"><label for="tsl">Discharge floor (%)</label><small>Lowest SOC allowed before recharging. Set 0% for solar-only hold.</small></div><input id="tsl" type="number" min="0" max="95" step="1"></div>
+          <div class="fr"><div class="fl"><label for="tsh">Recharge target (%)</label><small>SOC where recharge stops. Kept at least 5% above floor.</small></div><input id="tsh" type="number" min="5" max="100" step="1"></div>
+          <div class="fr"><div class="fl"><label for="tsp">Recharge power (W)</label><small>Minimum charge rate from PV + grid. Set 0 W for solar only.</small></div><input id="tsp" type="number" min="0" max="20000" step="100"></div>
+          <div class="fr"><div class="fl"><label for="tm">Max power limit (W)</label><small>Upper cap on battery charge and discharge rate.</small></div><input id="tm" type="number" min="0" max="20000" step="100"></div>
+          <div class="fr"><div class="fl"><label for="tcap">Battery capacity (kWh)</label><small>Usable pack size (e.g. 15.0) for charge/discharge ETA. Set 0 to hide.</small></div><input id="tcap" type="number" min="0" max="200" step="0.1"></div>
+          <div class="fr"><div class="fl"><span class="fn">Inverter timeout (0x1184)</span><small>Read from inverter; 0 s writes on change only.</small></div><span id="tk" class="mono" style="font-size:12px;color:var(--ink2);text-align:right">--</span></div>
+          <details class="adv">
+            <summary><span>Advanced · software loop fallback</span><span class="chv"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span></summary>
+            <div class="fr"><div class="fl"><label for="td">Loop drift hysteresis (W)</label><small>Minimum watt change before writing if inverter rejects native hold.</small></div><input id="td" type="number" min="20" max="2000" step="10"></div>
+            <div class="fr"><div class="fl"><label for="tl">Idle write lapse (min)</label><small>Stop fallback loop writes after staying at 0 W for this long.</small></div><input id="tl" type="number" min="1" max="60" step="1"></div>
+          </details>
+          <div class="f-act"><button class="btn" onclick="st()">Save policy</button><span class="msg" id="st-msg"></span></div>
+        </div>
+      </div>
 
-</div><script>
-function sw(i){for(var k=0;k<3;k++){document.getElementById("pn"+k).className="pane"+(k===i?" active":"");document.getElementById("tb"+k).className="tab"+(k===i?" active":"");}}
+      <div class="sec">
+        <div><h2>MQTT &amp; Device Identity</h2><p>Sets MQTT topic prefix, mDNS hostname, and Home Assistant device name. Saving reboots the ESP8266.</p></div>
+        <form id="sf" onsubmit="return ss()">
+          <div class="fr"><label for="sd">Device name</label><input id="sd" name="deviceName" type="text"></div>
+          <div class="fr"><label for="sh">MQTT broker</label><input id="sh" name="mqtthost" type="text"></div>
+          <div class="fr"><label for="sp">MQTT port</label><input id="sp" name="mqttport" type="text" class="num"></div>
+          <div class="fr"><label for="su">MQTT user</label><input id="su" name="mqttuser" type="text" autocomplete="username"></div>
+          <div class="fr"><label for="sw">MQTT password</label><input id="sw" name="mqttpass" type="password" autocomplete="current-password"></div>
+          <div class="f-act"><button class="btn" type="submit">Save &amp; reboot</button><span class="msg" id="ss-msg"></span></div>
+        </form>
+      </div>
+
+      <div class="sec">
+        <div><h2>Firmware Update</h2><p>Upload a compiled ESP8266 .bin image over HTTP. Device restarts automatically after verification.</p></div>
+        <div>
+          <div class="fr"><label>Running version</label><input id="fvw" class="mono" readonly></div>
+          <div class="fr"><label for="fwf">Firmware (.bin)</label><input id="fwf" type="file" accept=".bin"></div>
+          <div class="f-act"><button class="btn" onclick="uf()">Upload &amp; flash</button><span class="msg mono" id="fup"></span></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div><h2>LCD Touchscreen</h2><p>Tap 3 crosshairs on the TFT panel, or press and hold the screen for 4 seconds at any time.</p></div>
+        <div>
+          <div class="fr"><label>Calibration state</label><span id="tcs" class="mono" style="font-size:12.5px">--</span></div>
+          <div class="f-act"><button class="btn-g" onclick="tc()">Start calibration wizard</button><span class="msg" id="tc-msg"></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="pn2">
+    <div class="kv-grid" id="sg"></div>
+    <div class="sheet">
+      <div class="log-hdr">
+        <h2>System Log</h2>
+        <button class="btn-g" onclick="ul()">Refresh</button>
+      </div>
+      <div class="logbox mono" id="lb">Loading...</div>
+    </div>
+  </section>
+</main>
+
+<script>
 function el(id){return document.getElementById(id);}
+function fw(n){return Math.round(n||0).toString().replace(/\B(?=(\d{3})+(?!\d))/g,"\u2009");}
+function fmtEta(m){
+  if(m===undefined||m===null||m<0)return"";
+  if(m>=5999)return">99h";
+  var h=Math.floor(m/60),r=m%60;
+  return h>0?(r?h+"h "+r+"m":h+"h"):(r+"m");
+}
 function row(a,b,c,d){return"<tr><td>"+a+'</td><td class="num">'+b+(c!==undefined?'</td><td class="num">'+c:"")+(d!==undefined?'</td><td class="num">'+d:"")+"</td></tr>";}
+function setMsg(id,txt,err){var m=el(id);m.textContent=txt;m.className="msg"+(err?" err":"");}
+function sw(i){for(var k=0;k<3;k++){el("pn"+k).className="pane"+(k===i?" active":"");el("tb"+k).className=k===i?"active":"";}}
+
+function isDark(){
+  var t=document.documentElement.getAttribute("data-theme");
+  return t?t==="dark":window.matchMedia("(prefers-color-scheme:dark)").matches;
+}
+function syncThemeBtn(){el("thb").textContent=isDark()?"Light":"Dark";}
+function toggleTheme(){
+  var next=isDark()?"light":"dark";
+  document.documentElement.setAttribute("data-theme",next);
+  try{localStorage.setItem("sofar_theme",next);}catch(e){}
+  syncThemeBtn();
+}
+try{var st0=localStorage.getItem("sofar_theme");if(st0)document.documentElement.setAttribute("data-theme",st0);}catch(e){}
+syncThemeBtn();
 
 function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
-  el("dw").className="dot "+(d.wifi_ok?"on":"off");
-  el("dr").className="dot "+(d.modbus_ok?"on":"off");
-  el("dm").className="dot "+(d.mqtt_ok?"on":"off");
-  var pok=d.passive_mode_ok;
-  el("dp").className="dot "+(pok?"on":"off");
-  el("dpt").textContent=pok?"Passive Mode":"Mode: "+(d.working_mode_name||d.working_mode);
-  el("hdr-meta").textContent="SN: "+(d.serial_number||"--")+" \u00b7 FW: "+(d.firmware||"--");
+  el("hdr-meta").textContent=(d.serial_number||"--")+" \u00b7 "+(d.firmware||"--");
+  var issues=[];
+  if(!d.modbus_ok)issues.push("RS485 offline");
+  if(!d.passive_mode_ok)issues.push("Not Passive");
+  if(!d.mqtt_ok)issues.push("MQTT offline");
+  el("hdot").className="dot"+(issues.length?" bad":"");
+  el("htxt").textContent=issues.length?issues[0]:"Online \u00b7 Passive";
 
-  var b=el("bsb"),bs=d.battery_save,st=(d.bsave_strategy||"off").toUpperCase();
-  b.textContent="Battery Saver: "+(bs?"ON":"OFF");
-  b.className="btn-bs "+(bs?"btn-on":"btn-off");
-  el("bst").textContent=bs?(st==="NATIVE"?"NATIVE [0..max]":"LOOP Target: "+d.battery_save_target+" W"):"Mode: "+(d.mode||"auto");
-  if(d.mode&&document.activeElement!==el("cm"))el("cm").value=d.mode;
+  var al=el("alrt");
+  if(!d.modbus_ok){al.className="alert show";el("alrt-txt").textContent="No inverter response over RS485. Live readings are paused.";el("alrt-code").textContent="MODBUS";}
+  else if(!d.passive_mode_ok){al.className="alert show";el("alrt-txt").textContent="Inverter is in "+(d.working_mode_name||("mode "+d.working_mode))+" \u2014 passive commands are ignored until Passive mode is enabled.";el("alrt-code").textContent="0x1110="+d.working_mode;}
+  else al.className="alert";
+
+  var m=d.mode||"auto",st=d.bsave_strategy||"off",lo=d.bsave_soc_min||0,hi=d.bsave_soc_max||0,tw=d.bsave_topup_w||0;
+  var etaStr=fmtEta(d.batt_eta_min),etaTxt=etaStr?("~"+etaStr+" to "+(d.batt_eta_soc||0)+"%"):"";
+  function setHero(cls,label,val,sub){
+    el("h-state").className="h-state"+(cls?" "+cls:"");
+    el("h-stxt").textContent=label;
+    el("h-val").textContent=val;
+    el("h-sub").textContent=sub||"";
+  }
+  if(m==="battery_saver"&&st==="topup"){setHero("ok","Recharging","Target "+hi+"%",fw(d.battery_save_target)+" W"+(etaStr?(" \u00b7 ~"+etaStr+" left"):" \u00b7 PV + grid"));}
+  else if(m==="battery_saver"&&st==="allow"){setHero("","Discharging","Floor "+lo+"%",etaTxt||("Recharge to "+hi+"%"));}
+  else if(m==="battery_saver"){setHero("pv","Holding charge","Solar only",etaTxt);}
+  else if(m==="charge"){var cw=d.charge_power||0;setHero("ok",cw<0?"Manual discharge":"Manual charge",(cw>0?"+":"")+(cw<0?"\u2212":"")+fw(Math.abs(cw))+" W",etaTxt);}
+  else if(m==="standby"){setHero("","Standby","0 W","");}
+  else{setHero("","Auto self-use","\u00b1"+fw(d.auto_limit)+" W",etaTxt);}
+
+  var hasB2=(d.batt2_voltage||0)>0||(d.batt2_soc||0)>0||(d.batt2_power||0)!==0;
+  var bw=(d.batt_power||0)+(d.batt2_power||0);
+  var s1=d.batt_soc||0,s2=d.batt2_soc||0;
+  var soc=Math.min(100,Math.max(0,(s1>0&&s2>0)?Math.round((s1+s2)/2):(s1||s2)));
+  el("h-soc").innerHTML=soc+"<span>%</span>";
+
+  // Analog SOC band gauge (band shown only while Battery Saver range policy is active)
+  el("gf").style.width=soc+"%";
+  el("gf").style.background=soc<=20?"var(--warn)":"var(--ok)";
+  el("gn").style.left=soc+"%";
+  if(m==="battery_saver"&&lo>0&&hi>lo){
+    el("gb").style.display="block";el("gb").style.left=lo+"%";el("gb").style.width=(hi-lo)+"%";
+    el("gm-lo").style.left=lo+"%";el("gm-lo").textContent=lo+"%";
+    el("gm-hi").style.left=hi+"%";el("gm-hi").textContent=hi+"%";
+    el("gl0").style.visibility=lo<=16?"hidden":"visible";
+    el("gl100").style.visibility=hi>=84?"hidden":"visible";
+  }else{
+    el("gb").style.display="none";el("gm-lo").textContent="";el("gm-hi").textContent="";
+    el("gl0").style.visibility="visible";el("gl100").style.visibility="visible";
+  }
+
+  ["auto","battery_saver","charge","standby"].forEach(function(k){el("m-"+k).className=m===k?"active":"";});
+  el("ctx-bs").style.display=m==="battery_saver"?"inline-flex":"none";
+  el("ctx-chg").style.display=m==="charge"?"inline-flex":"none";
+  el("ctx-auto").style.display=m==="auto"?"inline-flex":"none";
+  el("ctx-stby").style.display=m==="standby"?"inline":"none";
+  el("ctx-bs-txt").textContent=lo>0?("Range "+lo+"% \u2013 "+hi+"% \u00b7 "+(tw>0?fw(tw)+" W":"solar only")):"Solar-only hold (floor 0%)";
   if(d.charge_power!==undefined&&document.activeElement!==el("cp"))el("cp").value=d.charge_power;
   if(d.auto_limit!==undefined&&document.activeElement!==el("al"))el("al").value=d.auto_limit;
 
-  el("f-pv-w").textContent=(d.pv_total||0)+" W";
-  el("f-pv-day").textContent=(d.today_gen||0)+" kWh today";
-  el("f-pv1").textContent="PV1: "+(d.pv1_power||0)+" W ("+(d.pv1_voltage||0)+" V)";
-  el("f-pv2").textContent="PV2: "+(d.pv2_power||0)+" W ("+(d.pv2_voltage||0)+" V)";
+  // 4-node live strip + proportional Sources/Uses balance
+  var pv=Math.max(0,d.pv_total||0),gw=d.grid_power||0,hm=Math.max(0,d.load_power||0),loss=Math.max(0,d.inverter_self_w||0);
+  el("f-pv").textContent=fw(pv)+" W";
+  el("f-pv").style.color=pv>0?"var(--pv)":"var(--ink3)";
+  el("f-pv-s").textContent="PV1 "+Math.round(d.pv1_voltage||0)+" V \u00b7 PV2 "+Math.round(d.pv2_voltage||0)+" V";
+  el("d-pv").textContent=pv>0?"IN":"IDLE";
 
-  var gw=d.grid_power||0,gExp=gw>=0;
-  el("f-gr-card").className="fcard "+(gExp?"grid-exp":"grid-imp");
-  el("f-gr-dir").textContent=gw>0?"EXPORT":(gw<0?"IMPORT":"IDLE");
-  el("f-gr-dir").className="fc-tag "+(gExp?"g":"r");
-  el("f-gr-w").textContent=Math.abs(gw)+" W";
-  el("f-gr-w").className="fc-val "+(gExp?"g":"r");
-  el("f-gr-v").textContent=(d.grid_voltage||0)+" / "+(d.grid_voltage_l2||0)+" / "+(d.grid_voltage_l3||0)+" V";
-  el("f-gr-io").textContent="In "+(d.today_imp||0)+" \u00b7 Out "+(d.today_exp||0)+" kWh";
+  el("f-gr-k").textContent=gw>0?"Grid Export":(gw<0?"Grid Import":"Grid");
+  el("f-gr").textContent=fw(Math.abs(gw))+" W";
+  el("f-gr").style.color=gw>0?"var(--ok)":(gw<0?"var(--warn)":"var(--ink3)");
+  el("f-gr-s").textContent=Math.round(d.grid_voltage||0)+"/"+Math.round(d.grid_voltage_l2||0)+"/"+Math.round(d.grid_voltage_l3||0)+" V \u00b7 "+(d.grid_freq||0)+" Hz";
+  el("d-gr").textContent=gw>0?"OUT":(gw<0?"IN":"IDLE");
 
-  el("f-hm-self").textContent="Self "+(d.self_sufficiency!==undefined?d.self_sufficiency:100)+"%";
-  el("f-hm-w").textContent=(d.load_power||0)+" W";
-  el("f-hm-day").textContent="Used today: "+(d.today_use||0)+" kWh";
-  el("f-hm-src").textContent="From grid: "+(d.today_imp||0)+" kWh";
+  el("f-bt-k").textContent=bw>0?"Battery Charging":(bw<0?"Battery Discharging":"Battery");
+  el("f-bt").textContent=(bw>0?"+":"")+(bw<0?"\u2212":"")+fw(Math.abs(bw))+" W";
+  el("f-bt").style.color=bw>0?"var(--ok)":(bw<0?"var(--warn)":"var(--ink3)");
+  el("f-bt-s").textContent=hasB2?("P1 "+(d.batt_voltage||0)+" V \u00b7 P2 "+(d.batt2_voltage||0)+" V"):((d.batt_voltage||0)+" V \u00b7 "+(d.batt_current||0)+" A \u00b7 "+(d.batt_temp||0)+" \u00b0C");
+  el("d-bt").textContent=bw>0?"CHG":(bw<0?"DIS":"IDLE");
 
-  var bw=d.batt_power||0,soc=d.batt_soc||0;
-  el("f-bt-dir").textContent=bw>0?"CHARGING":(bw<0?"DISCHARGING":"IDLE");
-  el("f-bt-dir").className="fc-tag "+(bw>=0?"c":"o");
-  el("f-bt-w").textContent=Math.abs(bw)+" W";
-  el("f-bt-w").className="fc-val "+(bw>=0?"c":"o");
-  el("f-bt-bar").style.width=Math.min(100,soc)+"%";
-  el("f-bt-bar").style.background=soc>=50?"#22c55e":(soc>=20?"#eab308":"#ef4444");
-  el("f-bt-soc").textContent="SOC: "+soc+"% ("+(d.batt_temp||0)+" \u00b0C)";
-  el("f-bt-io").textContent="In "+(d.today_chg||0)+" \u00b7 Out "+(d.today_dis||0)+" kWh";
+  el("f-hm").textContent=fw(hm)+" W";
+  el("f-hm-s").textContent=(d.self_sufficiency||0)+"% self-powered";
+  el("d-hm").textContent="OUT";
 
-  el("f-inv-self").textContent=(d.inverter_self_w||0)+" W";
-  el("f-inv-meta").innerHTML="AC Out: <b>"+(d.inverter_power||0)+" W</b><br>Inv: "+(d.inverter_temp||0)+" &deg;C &middot; HS: "+(d.heatsink_temp||0)+" &deg;C<br>"+(d.run_state_name||("State "+d.run_state))+" &middot; "+(d.working_mode_name||("Mode "+d.working_mode));
+  var gIn=gw<0?-gw:0,gOut=gw>0?gw:0,bIn=bw<0?-bw:0,bOut=bw>0?bw:0;
+  var inTot=pv+gIn+bIn,outTot=bOut+hm+gOut+loss,maxS=Math.max(1,inTot,outTot);
+  el("in-tot").textContent=fw(inTot)+" W";
+  el("out-tot").textContent=fw(outTot)+" W";
+  function segs(arr,tot){
+    var bh="",lh="";
+    arr.forEach(function(x){
+      if(x[1]<=0)return;
+      var pct=tot>0?Math.round(x[1]/tot*100):0;
+      bh+='<i title="'+x[0]+": "+fw(x[1])+" W ("+pct+'%)" style="width:'+(x[1]/maxS*100).toFixed(1)+'%;background:'+x[2]+'"></i>';
+      lh+='<span><i class="sw" style="background:'+x[2]+'"></i>'+x[0]+" "+pct+"%</span>";
+    });
+    return[bh,lh||"<span>Idle</span>"];
+  }
+  var si=segs([["Solar",pv,"var(--pv)"],["Grid",gIn,"var(--warn)"],["Battery",bIn,"var(--ok)"]],inTot);
+  var so=segs([["Battery",bOut,"var(--ok)"],["Home",hm,"var(--home)"],["Grid",gOut,"var(--pv)"],["Inverter",loss,"var(--line2)"]],outTot);
+  el("bar-in").innerHTML=si[0];el("leg-in").innerHTML=si[1];
+  el("bar-out").innerHTML=so[0];el("leg-out").innerHTML=so[1];
+
+  // Today's energy totals + 3-column Electrical details drawer
+  el("t-pv").textContent=(d.today_gen||0)+" kWh";
+  el("t-hm").textContent=(d.today_use||0)+" kWh";
+  el("t-gr").textContent=(d.today_imp||0)+" / "+(d.today_exp||0)+" kWh";
+  el("t-bt").textContent=(d.today_chg||0)+" / "+(d.today_dis||0)+" kWh";
 
   el("tb-pv").innerHTML=
-    row("MPPT 1",(d.pv1_voltage||0)+" V",(d.pv1_current||0)+" A",(d.pv1_power||0)+" W")+
-    row("MPPT 2",(d.pv2_voltage||0)+" V",(d.pv2_current||0)+" A",(d.pv2_power||0)+" W")+
-    row("Combined PV","\u2014","\u2014",(d.pv_total||0)+" W")+
-    row("Generated Today","\u2014","\u2014",(d.today_gen||0)+" kWh");
+    row("MPPT 1",(d.pv1_voltage||0)+" V",(d.pv1_current||0)+" A",fw(d.pv1_power)+" W")+
+    row("MPPT 2",(d.pv2_voltage||0)+" V",(d.pv2_current||0)+" A",fw(d.pv2_power)+" W")+
+    row("Combined PV","\u2014","\u2014",fw(pv)+" W");
 
   el("tb-gr").innerHTML=
-    row("Phase Voltages (L1/L2/L3)",(d.grid_voltage||0)+" / "+(d.grid_voltage_l2||0)+" / "+(d.grid_voltage_l3||0)+" V")+
+    row("Voltages L1/L2/L3",(d.grid_voltage||0)+" / "+(d.grid_voltage_l2||0)+" / "+(d.grid_voltage_l3||0)+" V")+
     row("Grid Frequency",(d.grid_freq||0)+" Hz")+
-    row("Inverter AC Output",(d.inverter_power||0)+" W")+
-    row("Inverter Self Power",(d.inverter_self_w||0)+" W")+
-    row("Inverter / Heatsink Temp",(d.inverter_temp||0)+" \u00b0C / "+(d.heatsink_temp||0)+" \u00b0C")+
-    row("Today In / Out",(d.today_imp||0)+" / "+(d.today_exp||0)+" kWh");
+    row("Inverter AC Out",fw(d.inverter_power)+" W")+
+    row("Inverter Self",fw(d.inverter_self_w)+" W")+
+    row("Temp Inv / HS",(d.inverter_temp||0)+" / "+(d.heatsink_temp||0)+" \u00b0C")+
+    row("State / Mode",(d.run_state_name||"--")+" / "+(d.working_mode_name||"--"));
 
-  el("tb-bt").innerHTML=
-    row("Power",(d.batt_power||0)+" W",(d.batt2_power||0)+" W")+
+  var etaRow=etaStr?row("Est. Time to "+(d.batt_eta_soc||0)+"%","~"+etaStr,hasB2?"\u2014":undefined):"";
+  el("th-bt").innerHTML=hasB2?'<tr><th>Metric</th><th class="num">Pack 1</th><th class="num">Pack 2</th></tr>':'<tr><th>Metric</th><th class="num">Pack 1</th></tr>';
+  el("tb-bt").innerHTML=(hasB2?(
+    row("Power",fw(d.batt_power)+" W",fw(d.batt2_power)+" W")+
     row("Voltage",(d.batt_voltage||0)+" V",(d.batt2_voltage||0)+" V")+
     row("Current",(d.batt_current||0)+" A",(d.batt2_current||0)+" A")+
     row("SOC / SOH",(d.batt_soc||0)+"% / "+(d.batt_soh||0)+"%",(d.batt2_soc||0)+"% / "+(d.batt2_soh||0)+"%")+
-    row("Temp / Cycles",(d.batt_temp||0)+" \u00b0C / "+(d.batt_cycles||0),(d.batt2_temp||0)+" \u00b0C / "+(d.batt2_cycles||0))+
-    row("Today In / Out",(d.today_chg||0)+" kWh",(d.today_dis||0)+" kWh");
+    row("Temp / Cycles",(d.batt_temp||0)+" \u00b0C / "+(d.batt_cycles||0),(d.batt2_temp||0)+" \u00b0C / "+(d.batt2_cycles||0))
+  ):(
+    row("Power",fw(d.batt_power)+" W")+
+    row("Voltage",(d.batt_voltage||0)+" V")+
+    row("Current",(d.batt_current||0)+" A")+
+    row("SOC / SOH",(d.batt_soc||0)+"% / "+(d.batt_soh||0)+"%")+
+    row("Temp / Cycles",(d.batt_temp||0)+" \u00b0C / "+(d.batt_cycles||0))
+  ))+etaRow;
 
-  var ut=Math.floor((d.uptime||0)/1000),uh=Math.floor(ut/3600),um=Math.floor((ut%3600)/60);
-  var sh="";
-  function sc(l,v,c){sh+='<div class="scard"><div class="l">'+l+'</div><div class="v '+c+'">'+v+"</div></div>";}
-  sc("UPTIME",uh+"h "+um+"m","w");
-  sc("PASSIVE MODE",pok?"ACTIVE":"OFF ("+(d.working_mode_name||d.working_mode)+")",pok?"g":"r");
-  sc("DATA",d.data_fresh?"FRESH":"STALE",d.data_fresh?"g":"y");
-  sc("SAVER STRATEGY",st,st==="NATIVE"?"g":(st==="LOOP"?"y":"w"));
-  sc("PASSIVE TIMEOUT",d.passive_timeout_s?d.passive_timeout_s+" s":"OFF",d.passive_timeout_s?"y":"g");
-  sc("KEEP-ALIVE",d.keepalive_s?d.keepalive_s+" s":"NONE",d.keepalive_s?"y":"g");
-  sc("FREE HEAP",(d.free_heap||0)+" B","w");
-  sc("MAX BLOCK",(d.max_free_block||0)+" B","w");
-  sc("HEAP FRAG",(d.heap_frag||0)+"%",(d.heap_frag||0)>40?"r":"g");
+  var ut=Math.floor((d.uptime||0)/1000),sh="";
+  function kv(k,v,c){sh+='<div class="kv"><div class="k">'+k+'</div><div class="v mono'+(c?" "+c:"")+'">'+v+"</div></div>";}
+  kv("Uptime",Math.floor(ut/3600)+"h "+Math.floor((ut%3600)/60)+"m","");
+  kv("RS485 / Modbus",d.modbus_ok?"Connected":"Offline",d.modbus_ok?"ok":"warn");
+  kv("Passive Mode",d.passive_mode_ok?"Active":"Off ("+d.working_mode_name+")",d.passive_mode_ok?"ok":"warn");
+  kv("MQTT",d.mqtt_ok?"Connected":"Offline",d.mqtt_ok?"ok":"warn");
+  kv("Telemetry",d.data_fresh?"Fresh":"Stale",d.data_fresh?"ok":"warn");
+  kv("Saver Strategy",st.toUpperCase()+" ("+(d.bsave_soc_phase||"off")+")","");
+  kv("Passive Timeout",d.passive_timeout_s?d.passive_timeout_s+" s":"Disabled","");
+  kv("Keep-Alive",d.keepalive_s?d.keepalive_s+" s":"None","");
+  kv("Free Heap",fw(d.free_heap)+" B","");
+  kv("Max Block",fw(d.max_free_block)+" B","");
+  kv("Fragmentation",(d.heap_frag||0)+"%",(d.heap_frag||0)>40?"warn":"");
+  kv("Firmware",d.firmware||"--","");
   el("sg").innerHTML=sh;
-}).catch(function(){el("dw").className="dot off";});}
+}).catch(function(){el("hdot").className="dot bad";el("htxt").textContent="Disconnected";});}
 
-function tc(){fetch("/api/touch_cal",{method:"POST"}).then(function(r){return r.json()}).then(function(j){el("tcs").textContent=j.message;});}
-function tb(){fetch("/api/battery_save").then(function(){u()});}
-function sm(v){fetch("/api/mode?v="+v).then(function(){u()});}
-function sc(){fetch("/api/charge?v="+el("cp").value).then(function(){u()});}
-function sa(){fetch("/api/auto?v="+el("al").value).then(function(){u()});}
-function st(){var p="delta="+el("td").value+"&maxpower="+el("tm").value+"&lapse="+el("tl").value;
-fetch("/api/tuning?"+p).then(function(){alert("Tuning applied & saved.");});}
-function uf(){var i=el("fwf"),s=el("fup");
-if(!i.files.length){alert("Choose a firmware .bin first");return;}
-var fd=new FormData();fd.append("firmware",i.files[0],i.files[0].name);
-var x=new XMLHttpRequest();x.open("POST","/api/upload");
-x.upload.onprogress=function(e){if(e.lengthComputable)s.textContent=Math.round(e.loaded/e.total*100)+"%";};
-x.onload=function(){s.textContent=x.status==200?"flashed, rebooting...":"FAILED ("+x.status+")";};
-x.onerror=function(){s.textContent="connection lost";};
-s.textContent="uploading...";x.send(fd);}
-function ss(){var f=el("sf");var p=new URLSearchParams(new FormData(f)).toString();
-fetch("/command?"+p).then(function(){alert("Saved. Rebooting...");});return false;}
-function ul(){fetch("/log").then(function(r){return r.text()}).then(function(t){
-var lb=el("lb");lb.textContent=t||"(empty)";lb.scrollTop=lb.scrollHeight;});}
+function sm(v){fetch("/api/mode?v="+v).then(u);}
+function sc(){fetch("/api/charge?v="+el("cp").value).then(u);}
+function qchg(w){el("cp").value=w;sc();}
+function sa(){fetch("/api/auto?v="+el("al").value).then(u);}
+function st(){
+  var capWh=Math.round((parseFloat(el("tcap").value)||0)*1000);
+  var p="delta="+el("td").value+"&maxpower="+el("tm").value+"&lapse="+el("tl").value+"&socmin="+el("tsl").value+"&socmax="+el("tsh").value+"&topup="+el("tsp").value+"&capwh="+capWh;
+  setMsg("st-msg","Saving...",false);
+  fetch("/api/tuning?"+p).then(function(r){if(!r.ok)throw new Error("Invalid value");return r.json();}).then(function(d){
+    el("td").value=d.bsDelta;el("tm").value=d.bsMaxPower;el("tl").value=d.idleLapseMin;
+    el("tsl").value=d.bsSocMin;el("tsh").value=d.bsSocMax;el("tsp").value=d.bsTopupW;
+    el("tcap").value=((d.battCapWh||0)/1000).toFixed(1).replace(/\.0$/,"");
+    setMsg("st-msg","Saved",false);u();
+  }).catch(function(e){setMsg("st-msg",e.message,true);});
+}
+function ss(){setMsg("ss-msg","Saving & rebooting...",false);fetch("/command?"+new URLSearchParams(new FormData(el("sf")))).catch(function(){});return false;}
+function tc(){fetch("/api/touch_cal",{method:"POST"}).then(function(r){return r.json()}).then(function(j){setMsg("tc-msg",j.message||"Started",false);});}
+function uf(){
+  var i=el("fwf");if(!i.files.length){setMsg("fup","Choose a .bin file first",true);return;}
+  var fd=new FormData();fd.append("firmware",i.files[0],i.files[0].name);
+  var x=new XMLHttpRequest();x.open("POST","/api/upload");
+  x.upload.onprogress=function(e){if(e.lengthComputable)setMsg("fup",Math.round(e.loaded/e.total*100)+"%",false);};
+  x.onload=function(){setMsg("fup",x.status==200?"Flashed, rebooting...":"Failed ("+x.status+")",x.status!=200);};
+  x.onerror=function(){setMsg("fup","Connection lost",true);};
+  setMsg("fup","Uploading...",false);x.send(fd);
+}
+function ul(){fetch("/log").then(function(r){return r.text()}).then(function(t){var lb=el("lb");lb.textContent=t||"(empty)";lb.scrollTop=lb.scrollHeight;});}
 u();ul();setInterval(u,5000);setInterval(ul,5000);
 fetch("/settings").then(function(r){return r.json()}).then(function(d){
-  el("sh").value=d.mqtthost||"";
-  el("sp").value=d.mqttport||"";
-  el("su").value=d.mqttuser||"";
-  el("sw").value=d.mqttpass||"";
-  el("sd").value=d.deviceName||"";
-  if(d.bsDelta!==undefined)el("td").value=d.bsDelta;
-  if(d.bsMaxPower!==undefined)el("tm").value=d.bsMaxPower;
-  if(d.passiveTimeoutS!==undefined){var t=d.passiveTimeoutS;
-    var a=d.timeoutAction?"returns to previous mode":"forces standby";
-    el("tk").textContent=t?(t+" s ("+a+"), keep-alive "+d.keepaliveS+" s"):"disabled - no keep-alive writes";}
-  if(d.idleLapseMin!==undefined)el("tl").value=d.idleLapseMin;
-  if(d.firmware!==undefined)el("fvw").value=d.firmware;
-  if(d.touch_cal!==undefined)el("tcs").textContent=d.touch_cal?"calibrated":"not calibrated - gestures only";
+  el("sd").value=d.deviceName||"";el("sh").value=d.mqtthost||"";el("sp").value=d.mqttport||"";
+  el("su").value=d.mqttuser||"";el("sw").value=d.mqttpass||"";
+  el("td").value=d.bsDelta;el("tm").value=d.bsMaxPower;el("tl").value=d.idleLapseMin;
+  el("tsl").value=d.bsSocMin;el("tsh").value=d.bsSocMax;el("tsp").value=d.bsTopupW;
+  el("tcap").value=((d.battCapWh||0)/1000).toFixed(1).replace(/\.0$/,"");
+  var t=d.passiveTimeoutS,a=d.timeoutAction?"returns to previous mode":"forces standby";
+  el("tk").textContent=t?(t+" s ("+a+") \u00b7 keep-alive "+d.keepaliveS+" s"):"Disabled (0 s) \u00b7 no keep-alive writes";
+  el("fvw").value=d.firmware||"";
+  el("tcs").textContent=d.touch_cal?"Calibrated":"Not calibrated";
 });
 </script></body></html>

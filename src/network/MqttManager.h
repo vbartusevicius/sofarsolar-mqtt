@@ -38,6 +38,7 @@ private:
     uint32_t      _pingSeq    = 0;
     uint32_t      _echoSeq    = 0;
 
+    void formatTopic(char* buf, size_t cap, const char* suffix) const;
     void checkLiveness();
     void sendEchoPing();
     void forceReconnect(const char* reason);

@@ -48,6 +48,7 @@ private:
 
     void reconcile();
     void persist();
+    void persistSocRange();
 };
 
 #endif // SOFAR_MODE_CONTROLLER_H
