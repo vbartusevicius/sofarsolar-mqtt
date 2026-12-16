@@ -162,7 +162,7 @@ inline void flowButton(const InverterData& d, const UiStatus& s, ButtonText& b) 
         snprintf(b.line2, sizeof(b.line2), "TOPUP %ldW -> %u%% (<=%u%%)",
                  (long)s.saverTarget, (unsigned)s.socMax, (unsigned)s.socMin);
     else if (s.saverActive && s.socMin > 0 && !s.socRecharging)
-        snprintf(b.line2, sizeof(b.line2), "SOC %u..%u%%  DISCHG OK",
+        snprintf(b.line2, sizeof(b.line2), "HOLD EPS  Topup <=%u%% -> %u%%",
                  (unsigned)s.socMin, (unsigned)s.socMax);
     else if (s.saverActive && s.saverNative)
         snprintf(b.line2, sizeof(b.line2), "NATIVE [0..%ldkW]  PASSIVE",

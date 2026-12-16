@@ -7,9 +7,8 @@
 // Pure decision logic for BatterySaver (unit-tested on the native target)
 
 enum SaverSocPhase : uint8_t {
-    BSAVE_SOC_HOLD     = 0,  // socMin == 0: classic solar-only, never discharge
-    BSAVE_SOC_ALLOW    = 1,  // soc > socMin: allow discharge down to socMin
-    BSAVE_SOC_RECHARGE = 2,  // latched at <= socMin: charge back up to socMax
+    BSAVE_SOC_HOLD     = 0,  // hold battery for EPS: never discharge, charge from solar surplus [0, +maxPower]
+    BSAVE_SOC_RECHARGE = 1,  // SOC dropped to <= socMin: top-up from PV + grid back up to socMax
 };
 
 inline void saverNormalizeSocRange(uint8_t& socMin, uint8_t& socMax) {
@@ -20,7 +19,9 @@ inline void saverNormalizeSocRange(uint8_t& socMin, uint8_t& socMax) {
     if (socMax < minHi) socMax = minHi > 100 ? 100 : minHi;
 }
 
-// Hysteresis state machine for [socMin, socMax] band.
+// Hysteresis state machine for EPS reserve top-up [socMin, socMax].
+// Battery Saver always holds the battery (never discharges to the home);
+// only if SOC drifts/drops to <= socMin does it latch RECHARGE up to socMax.
 // battValid must reflect BLOCK_BATT having been read so boot-time 0% SOC
 // cannot falsely latch a grid recharge.
 inline SaverSocPhase saverStepSocPhase(SaverSocPhase current, bool battValid,
@@ -29,11 +30,11 @@ inline SaverSocPhase saverStepSocPhase(SaverSocPhase current, bool battValid,
 {
     if (socMin == 0) return BSAVE_SOC_HOLD;
     saverNormalizeSocRange(socMin, socMax);
-    if (!battValid) return current == BSAVE_SOC_HOLD ? BSAVE_SOC_ALLOW : current;
+    if (!battValid) return current;
     if (current == BSAVE_SOC_RECHARGE) {
-        return soc >= socMax ? BSAVE_SOC_ALLOW : BSAVE_SOC_RECHARGE;
+        return soc >= socMax ? BSAVE_SOC_HOLD : BSAVE_SOC_RECHARGE;
     }
-    return soc <= socMin ? BSAVE_SOC_RECHARGE : BSAVE_SOC_ALLOW;
+    return soc <= socMin ? BSAVE_SOC_RECHARGE : BSAVE_SOC_HOLD;
 }
 
 inline int32_t saverAccumulateTarget(int32_t target, int32_t gridPower,

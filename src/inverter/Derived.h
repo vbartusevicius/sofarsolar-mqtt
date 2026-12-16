@@ -84,17 +84,19 @@ inline uint32_t resolveBatteryCapWh(uint32_t manualCapWh, uint16_t invCapAh,
     return (uint32_t)(wh + 0.5f);
 }
 
-// Linear time-to-target/floor estimate from current SOC, net battery power, and
+// Linear time-to-target/empty estimate from current SOC, net battery power, and
 // usable capacity (Wh). Computed once here and published.
+// During a Battery Saver top-up recharge, charging ETA targets socMax; during
+// normal solar/manual charging it targets 100%, and discharging targets 0%.
 inline BatteryEta computeBatteryEta(uint16_t soc, int32_t battPowerW,
-                                    uint32_t capacityWh, bool saverActive,
-                                    uint8_t socMin, uint8_t socMax)
+                                    uint32_t capacityWh, bool socRecharging,
+                                    uint8_t socMax)
 {
     BatteryEta out;
     if (capacityWh == 0) return out;
     uint16_t cur = soc > 100 ? 100 : soc;
     if (battPowerW >= BATT_ETA_MIN_W) {
-        uint8_t target = (saverActive && socMin > 0 && cur < socMax) ? socMax : 100;
+        uint8_t target = (socRecharging && socMax > 0 && cur < socMax) ? socMax : 100;
         out.targetSoc = target;
         out.charging  = true;
         if (cur >= target) return out;
@@ -106,12 +108,11 @@ inline BatteryEta computeBatteryEta(uint16_t soc, int32_t battPowerW,
         return out;
     }
     if (battPowerW <= -BATT_ETA_MIN_W) {
-        int32_t disW  = -battPowerW;
-        uint8_t floor = (saverActive && socMin > 0 && cur > socMin) ? socMin : 0;
-        out.targetSoc = floor;
+        int32_t disW = -battPowerW;
+        out.targetSoc = 0;
         out.charging  = false;
-        if (cur <= floor) return out;
-        uint64_t whLeft = ((uint64_t)(cur - floor) * capacityWh) / 100ULL;
+        if (cur == 0) return out;
+        uint64_t whLeft = ((uint64_t)cur * capacityWh) / 100ULL;
         uint64_t mins   = (whLeft * 60ULL + (uint64_t)(disW / 2)) / (uint64_t)disW;
         if (mins < 1) mins = 1;
         if (mins > BATT_ETA_MAX_MIN) mins = BATT_ETA_MAX_MIN;

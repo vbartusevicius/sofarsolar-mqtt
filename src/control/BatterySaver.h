@@ -66,7 +66,6 @@ private:
     int32_t  _topupPower  = BSAVE_TOPUP_POWER_DEFAULT;
 
     void resetSolarStrategy();
-    void stepAllow();
     void stepTopup();
     bool stepProbing(const InverterData& d);
     bool stepNative(const InverterData& d);

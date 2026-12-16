@@ -124,6 +124,10 @@ body{
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
   padding:12px 22px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--surf2) 38%,var(--surf));
 }
+.mode-note{
+  padding:7px 22px 10px;font-size:11.5px;color:var(--ink3);line-height:1.4;
+  background:color-mix(in srgb,var(--surf2) 38%,var(--surf));
+}
 .seg{display:inline-flex;background:var(--surf2);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
 .seg button{
   background:none;border:none;border-radius:4px;padding:6px 13px;cursor:pointer;
@@ -318,10 +322,10 @@ details.drawer summary:hover .chv,.adv summary:hover .chv{border-color:var(--lin
 
       <div class="dock">
         <div class="seg" role="group" aria-label="Operating mode">
-          <button id="m-auto" onclick="sm('auto')">Auto</button>
-          <button id="m-battery_saver" onclick="sm('battery_saver')">Battery Saver</button>
-          <button id="m-charge" onclick="sm('charge')">Charge</button>
-          <button id="m-standby" onclick="sm('standby')">Standby</button>
+          <button id="m-auto" title="Normal self-use: charges from solar surplus and discharges to power the home." onclick="sm('auto')">Auto</button>
+          <button id="m-battery_saver" title="EPS reserve: never discharges to home; absorbs solar surplus and tops up only if SOC drops to trigger." onclick="sm('battery_saver')">Battery Saver</button>
+          <button id="m-charge" title="Force charge (+) or discharge (-) at a fixed watt rate." onclick="sm('charge')">Charge</button>
+          <button id="m-standby" title="Locks battery at 0 W (no charge or discharge; grid powers home)." onclick="sm('standby')">Standby</button>
         </div>
         <div class="ctx">
           <span id="ctx-bs" style="display:none;align-items:center;gap:8px"><span id="ctx-bs-txt"></span><button class="btn-g" onclick="sw(1)">Adjust range</button></span>
@@ -336,9 +340,10 @@ details.drawer summary:hover .chv,.adv summary:hover .chv{border-color:var(--lin
             <span>Limit W</span><input id="al" class="num" type="number" min="100" max="20000" step="100" value="16384">
             <button class="btn" onclick="sa()">Apply</button>
           </span>
-          <span id="ctx-stby" style="display:none">Battery held at 0 W</span>
+          <span id="ctx-stby" style="display:none">Battery locked at 0 W</span>
         </div>
       </div>
+      <div class="mode-note" id="mode-desc"></div>
     </div>
 
     <div class="sheet">
@@ -399,12 +404,22 @@ details.drawer summary:hover .chv,.adv summary:hover .chv{border-color:var(--lin
   <section class="pane" id="pn1">
     <div class="sheet">
       <div class="sec">
-        <div><h2>Battery Saver Policy</h2><p>Controls the battery SOC operating window and power limits while in Battery Saver mode.</p></div>
+        <div><h2>Operating Modes</h2><p>How each Passive mode controls battery charge and discharge.</p></div>
         <div>
-          <div class="fr"><div class="fl"><label for="tsl">Discharge floor (%)</label><small>Lowest SOC allowed before recharging. Set 0% for solar-only hold.</small></div><input id="tsl" type="number" min="0" max="95" step="1"></div>
-          <div class="fr"><div class="fl"><label for="tsh">Recharge target (%)</label><small>SOC where recharge stops. Kept at least 5% above floor.</small></div><input id="tsh" type="number" min="5" max="100" step="1"></div>
-          <div class="fr"><div class="fl"><label for="tsp">Recharge power (W)</label><small>Minimum charge rate from PV + grid. Set 0 W for solar only.</small></div><input id="tsp" type="number" min="0" max="20000" step="100"></div>
-          <div class="fr"><div class="fl"><label for="tm">Max power limit (W)</label><small>Upper cap on battery charge and discharge rate.</small></div><input id="tm" type="number" min="0" max="20000" step="100"></div>
+          <div class="fr"><div class="fl"><span class="fn">Auto</span><small>Normal self-use. Charges from solar surplus and discharges to power the home up to the limit.</small></div><span class="mono" style="font-size:11.5px;color:var(--ink3)">±Limit W</span></div>
+          <div class="fr"><div class="fl"><span class="fn">Battery Saver</span><small>EPS backup reserve. Never discharges to home; absorbs solar surplus and tops up from grid only if SOC drops to trigger.</small></div><span class="mono" style="font-size:11.5px;color:var(--ink3)">0..+Max W</span></div>
+          <div class="fr"><div class="fl"><span class="fn">Charge</span><small>Manual fixed power. Positive (+) force-charges from PV + grid; negative (&minus;) force-discharges.</small></div><span class="mono" style="font-size:11.5px;color:var(--ink3)">Fixed W</span></div>
+          <div class="fr"><div class="fl"><span class="fn">Standby</span><small>Locks battery at 0 W (no charge or discharge). Home runs from solar and grid.</small></div><span class="mono" style="font-size:11.5px;color:var(--ink3)">0 W</span></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div><h2>Battery Saver Policy</h2><p>Preserves the battery for EPS backup (never discharges to home). Auto-tops up only if SOC drops to the trigger.</p></div>
+        <div>
+          <div class="fr"><div class="fl"><label for="tsl">Auto-recharge below (%)</label><small>Triggers top-up if idle or EPS drain drops SOC here. Set 0% to disable.</small></div><input id="tsl" type="number" min="0" max="95" step="1"></div>
+          <div class="fr"><div class="fl"><label for="tsh">Recharge target (%)</label><small>SOC where top-up stops and EPS hold resumes (min 5% above trigger).</small></div><input id="tsh" type="number" min="5" max="100" step="1"></div>
+          <div class="fr"><div class="fl"><label for="tsp">Recharge power (W)</label><small>Minimum charge rate from PV + grid during top-up. Set 0 W for solar only.</small></div><input id="tsp" type="number" min="0" max="20000" step="100"></div>
+          <div class="fr"><div class="fl"><label for="tm">Max charge limit (W)</label><small>Upper cap on solar and top-up charge power in Battery Saver.</small></div><input id="tm" type="number" min="0" max="20000" step="100"></div>
           <div class="fr"><div class="fl"><label for="tcap">Battery capacity (kWh)</label><small id="tcap-h">Override for ETA. Leave 0 to auto-detect from inverter.</small></div><input id="tcap" type="number" min="0" max="200" step="0.1"></div>
           <div class="fr"><div class="fl"><span class="fn">Inverter timeout (0x1184)</span><small>Read from inverter; 0 s writes on change only.</small></div><span id="tk" class="mono" style="font-size:12px;color:var(--ink2);text-align:right">--</span></div>
           <details class="adv">
@@ -509,8 +524,8 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
     el("h-sub").textContent=sub||"";
   }
   if(m==="battery_saver"&&st==="topup"){setHero("ok","Recharging","Target "+hi+"%",fw(d.battery_save_target)+" W"+(etaStr?(" \u00b7 ~"+etaStr+" left"):" \u00b7 PV + grid"));}
-  else if(m==="battery_saver"&&st==="allow"){setHero("","Discharging","Floor "+lo+"%",etaTxt||("Recharge to "+hi+"%"));}
-  else if(m==="battery_saver"){setHero("pv","Holding charge","Solar only",etaTxt);}
+  else if(m==="battery_saver"&&lo>0){setHero("pv","Holding (EPS)","Reserve \u2265"+lo+"%",etaTxt||("Top-up to "+hi+"% if \u2264"+lo+"%"));}
+  else if(m==="battery_saver"){setHero("pv","Holding (EPS)","Solar only",etaTxt);}
   else if(m==="charge"){var cw=d.charge_power||0;setHero("ok",cw<0?"Manual discharge":"Manual charge",(cw>0?"+":"")+(cw<0?"\u2212":"")+fw(Math.abs(cw))+" W",etaTxt);}
   else if(m==="standby"){setHero("","Standby","0 W","");}
   else{setHero("","Auto self-use","\u00b1"+fw(d.auto_limit)+" W",etaTxt);}
@@ -541,7 +556,8 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
   el("ctx-chg").style.display=m==="charge"?"inline-flex":"none";
   el("ctx-auto").style.display=m==="auto"?"inline-flex":"none";
   el("ctx-stby").style.display=m==="standby"?"inline":"none";
-  el("ctx-bs-txt").textContent=lo>0?("Range "+lo+"% \u2013 "+hi+"% \u00b7 "+(tw>0?fw(tw)+" W":"solar only")):"Solar-only hold (floor 0%)";
+  el("ctx-bs-txt").textContent=lo>0?("Hold EPS \u00b7 Top-up \u2264"+lo+"% \u2192 "+hi+"% \u00b7 "+(tw>0?fw(tw)+" W":"solar only")):"Hold EPS \u00b7 Solar only (top-up off)";
+  el("mode-desc").textContent=m==="battery_saver"?(lo>0?("EPS backup reserve \u2014 never discharges to home, absorbs solar surplus, and tops up to "+hi+"% only if SOC drops to "+lo+"%."):"EPS backup reserve \u2014 never discharges to home; charges from solar surplus only."):(m==="charge"?"Manual fixed power \u2014 positive (+) force-charges from PV + grid, negative (\u2212) force-discharges.":(m==="standby"?"Battery locked at 0 W \u2014 neither charges nor discharges; home runs from solar and grid.":"Normal self-use \u2014 charges from solar surplus and discharges to power the home up to the limit."));
   if(d.charge_power!==undefined&&document.activeElement!==el("cp"))el("cp").value=d.charge_power;
   if(d.auto_limit!==undefined&&document.activeElement!==el("al"))el("al").value=d.auto_limit;
 

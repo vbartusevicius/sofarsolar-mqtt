@@ -48,7 +48,6 @@ const char* BatterySaver::socPhaseName() const {
     if (!_active) return "off";
     switch (_socPhase) {
     case BSAVE_SOC_HOLD:     return "hold";
-    case BSAVE_SOC_ALLOW:    return "allow";
     case BSAVE_SOC_RECHARGE: return "recharge";
     }
     return "off";
@@ -56,7 +55,6 @@ const char* BatterySaver::socPhaseName() const {
 
 const char* BatterySaver::strategyName() const {
     if (!_active) return "off";
-    if (_socPhase == BSAVE_SOC_ALLOW) return "allow";
     if (_socPhase == BSAVE_SOC_RECHARGE && _topupPower > 0) return "topup";
     switch (_strategy) {
     case BSAVE_PROBING: return "probing";
@@ -79,7 +77,7 @@ void BatterySaver::resetSolarStrategy() {
 
 void BatterySaver::enable() {
     _active         = true;
-    _socPhase       = _socMin > 0 ? BSAVE_SOC_ALLOW : BSAVE_SOC_HOLD;
+    _socPhase       = BSAVE_SOC_HOLD;
     _topupSymmetric = false;
     resetSolarStrategy();
 }
@@ -158,12 +156,6 @@ void BatterySaver::stepLoop(const InverterData& d) {
     }
 }
 
-void BatterySaver::stepAllow() {
-    int32_t lim = _maxPower > 0 ? _maxPower : AUTO_LIMIT_DEFAULT;
-    _targetPower = 0;
-    _inv.sendPassiveRange(-lim, lim);
-}
-
 void BatterySaver::stepTopup() {
     _targetPower = _topupPower;
     int32_t hi = _maxPower >= _topupPower ? _maxPower : _topupPower;
@@ -176,9 +168,11 @@ void BatterySaver::stepTopup() {
 }
 
 // Option A (preferred): write the native [Blo=0, Bup=_maxPower] window once so
-// the inverter's own DSP tracks 0 W grid power without periodic RS485 writes.
-// When an SOC range [socMin, socMax] is configured, BatterySaver allows normal
-// discharge down to socMin and recharges back up to socMax at topupPower.
+// the inverter preserves the battery for EPS (never discharges to home) while
+// absorbing solar surplus without periodic RS485 writes.
+// If socMin > 0 and SOC drops on its own (self-discharge / after EPS outage) to
+// <= socMin, top up from PV + grid at topupPower until SOC >= socMax, then
+// resume EPS hold [0, _maxPower].
 void BatterySaver::update() {
     if (!_active) return;
 
@@ -186,31 +180,33 @@ void BatterySaver::update() {
     if (!d.valid) return;
 
     if (_socMin > 0) {
-        if ((d.blockOk & BLOCK_BATT) == 0) return;   // wait for real SOC first
-
-        uint16_t soc = saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0);
-        SaverSocPhase next = saverStepSocPhase(_socPhase, true, soc, _socMin, _socMax);
-        if (next != _socPhase) {
-            char lb[72];
-            if (next == BSAVE_SOC_RECHARGE) {
-                snprintf(lb, sizeof(lb), "SOC %u%% <= %u%% -> recharge to %u%% (%ldW)",
-                         (unsigned)soc, (unsigned)_socMin, (unsigned)_socMax,
-                         (long)_topupPower);
-                _topupSymmetric = false;
-                if (_topupPower == 0) resetSolarStrategy();
-            } else {
-                snprintf(lb, sizeof(lb), "SOC %u%% >= %u%% -> discharge allowed",
-                         (unsigned)soc, (unsigned)_socMax);
+        if ((d.blockOk & BLOCK_BATT) != 0) {
+            uint16_t soc = saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0);
+            SaverSocPhase next = saverStepSocPhase(_socPhase, true, soc, _socMin, _socMax);
+            if (next != _socPhase) {
+                char lb[72];
+                if (next == BSAVE_SOC_RECHARGE) {
+                    snprintf(lb, sizeof(lb), "SOC %u%% <= %u%% -> topup to %u%% (%ldW)",
+                             (unsigned)soc, (unsigned)_socMin, (unsigned)_socMax,
+                             (long)_topupPower);
+                    _topupSymmetric = false;
+                } else {
+                    snprintf(lb, sizeof(lb), "SOC %u%% >= %u%% -> hold (EPS reserve)",
+                             (unsigned)soc, (unsigned)_socMax);
+                    if (_strategy == BSAVE_NATIVE) {
+                        _nativeFailStreak = 0;
+                        _lastSampleSeq    = d.sampleSeq;
+                    } else if (_strategy == BSAVE_LOOP) {
+                        _targetPower    = 0;
+                        _lastSentTarget = -1;
+                        _lastSampleSeq  = 0;
+                    }
+                }
+                appLog.add("BSV", lb);
+                _socPhase = next;
             }
-            appLog.add("BSV", lb);
-            _socPhase = next;
         }
-
-        if (_socPhase == BSAVE_SOC_ALLOW) {
-            stepAllow();
-            return;
-        }
-        if (_topupPower > 0) {
+        if (_socPhase == BSAVE_SOC_RECHARGE && _topupPower > 0) {
             stepTopup();
             return;
         }

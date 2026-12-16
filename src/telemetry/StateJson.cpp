@@ -27,10 +27,10 @@ void fillStateJson(JsonDocument& doc, const Inverter& inv,
     float    refV   = d.battVoltage > 1.0f ? d.battVoltage : (d.hasBatt2() ? d.batt2Voltage : 0.0f);
     uint16_t refSoh = d.battSOH > 0 ? d.battSOH : (d.hasBatt2() ? d.batt2SOH : 0);
     uint32_t capWh  = resolveBatteryCapWh(link.battCapWh, inv.battCapAh(), inv.battProto(), refV, refSoh);
+    bool socRecharging = ctrl.saverActive() && bs.socPhase() == BSAVE_SOC_RECHARGE && bs.topupPower() > 0;
     BatteryEta eta  = computeBatteryEta(saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0),
                                         saverEffectiveBattPower(d.batteryPower, d.hasBatt2() ? d.batt2Power : 0),
-                                        capWh, ctrl.saverActive(),
-                                        bs.socMin(), bs.socMax());
+                                        capWh, socRecharging, bs.socMax());
     doc["batt_cap_wh"]  = capWh;
     doc["batt_cap_ah"]  = inv.battCapAh();
     doc["batt_eta_min"] = eta.minutes;

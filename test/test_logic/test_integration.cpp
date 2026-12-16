@@ -531,7 +531,7 @@ TEST(Integration, ModbusWriteMultipleRejectsMalformedPayload) {
     EXPECT_EQ(Serial.writeCalls, 0u);
 }
 
-TEST(Integration, SocRangeAllowsDischargeToMinThenRechargesToMax) {
+TEST(Integration, SocRangeHoldsForEpsAndRechargesOnlyIfSocDropsToMin) {
     FakeInverterBus::reset();
     FakeInverterBus::batterySoc = 75;
     Modbus mb;
@@ -543,20 +543,24 @@ TEST(Integration, SocRangeAllowsDischargeToMinThenRechargesToMax) {
 
     ctrl.setMode(Mode::BatterySaver);
 
-    // Tick 1 (POLL_GRID only): BLOCK_BATT not read yet -> must NOT write early
+    // Tick 1 (POLL_GRID only): BLOCK_BATT not read yet -> holds EPS [0, max], never falsely tops up
     ASSERT_TRUE(inv.pollStep());
     ctrl.tick();
-    EXPECT_EQ(FakeInverterBus::fc16Count, 0u);
-
-    // Complete fast cycle (POLL_PV, POLL_BATT -> SOC 75% > 60%)
-    ASSERT_TRUE(inv.pollStep());
-    ASSERT_TRUE(inv.pollStep());
-    ctrl.tick();
-    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
-    EXPECT_STREQ(bs.strategyName(), "allow");
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);
+    EXPECT_STREQ(bs.strategyName(), "native");
     EXPECT_EQ(FakeInverterBus::fc16Count, 1u);
-    EXPECT_EQ(FakeInverterBus::lastMinWritten, -BSAVE_MAX_POWER);
-    EXPECT_EQ(FakeInverterBus::lastMaxWritten,  BSAVE_MAX_POWER);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, 0);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_MAX_POWER);
+
+    // Complete fast cycle (POLL_PV, POLL_BATT -> SOC 75% > 60%): stays HOLD [0, max], zero extra writes
+    ASSERT_TRUE(inv.pollStep());
+    ASSERT_TRUE(inv.pollStep());
+    ctrl.tick();
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);
+    EXPECT_STREQ(bs.strategyName(), "native");
+    EXPECT_EQ(FakeInverterBus::fc16Count, 1u);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, 0);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_MAX_POWER);
 
     // Helper: advance through a full poll cycle so POLL_BATT refreshes SOC
     auto pollBatt = [&]() {
@@ -567,13 +571,13 @@ TEST(Integration, SocRangeAllowsDischargeToMinThenRechargesToMax) {
         ctrl.tick();
     };
 
-    // SOC drops to 61%: still allowed to discharge, zero new writes
+    // SOC drifts to 61% on its own: still holds [0, max] (never discharges), zero new writes
     FakeInverterBus::batterySoc = 61;
     pollBatt();
-    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);
     EXPECT_EQ(FakeInverterBus::fc16Count, 1u);
 
-    // SOC hits 60%: latches RECHARGE -> writes [+2000, +20000] once
+    // SOC drops to 60%: latches RECHARGE -> writes [+2000, +20000] once
     FakeInverterBus::batterySoc = 60;
     pollBatt();
     EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
@@ -591,19 +595,19 @@ TEST(Integration, SocRangeAllowsDischargeToMinThenRechargesToMax) {
     EXPECT_EQ(bs.socPhase(), BSAVE_SOC_RECHARGE);
     EXPECT_EQ(FakeInverterBus::fc16Count, 2u);
 
-    // SOC reaches 85%: returns to ALLOW -> writes [-20000, +20000] once
+    // SOC reaches 85%: returns to EPS HOLD -> writes [0, +20000] once (NOT negative discharge!)
     FakeInverterBus::batterySoc = 85;
     pollBatt();
-    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
-    EXPECT_STREQ(bs.strategyName(), "allow");
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);
+    EXPECT_STREQ(bs.strategyName(), "native");
     EXPECT_EQ(FakeInverterBus::fc16Count, 3u);
-    EXPECT_EQ(FakeInverterBus::lastMinWritten, -BSAVE_MAX_POWER);
-    EXPECT_EQ(FakeInverterBus::lastMaxWritten,  BSAVE_MAX_POWER);
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, 0);
+    EXPECT_EQ(FakeInverterBus::lastMaxWritten, BSAVE_MAX_POWER);
 
-    // Dips back to 80%: hysteresis keeps ALLOW with zero writes
+    // Dips back to 80%: hysteresis keeps HOLD with zero writes
     FakeInverterBus::batterySoc = 80;
     pollBatt();
-    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);
+    EXPECT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);
     EXPECT_EQ(FakeInverterBus::fc16Count, 3u);
 }
 
@@ -644,7 +648,8 @@ TEST(Integration, SocRangeCommandsPersistAndRetriggerRecharge) {
     ASSERT_TRUE(inv.pollStep());
     ASSERT_TRUE(inv.pollStep());
     ctrl.tick();
-    ASSERT_EQ(bs.socPhase(), BSAVE_SOC_ALLOW);   // 61% > 60%
+    ASSERT_EQ(bs.socPhase(), BSAVE_SOC_HOLD);    // 61% > 60%: holds EPS [0, max]
+    EXPECT_EQ(FakeInverterBus::lastMinWritten, 0);
 
     // Raising soc_min to 65% and topup_power to 3000 W persists and triggers recharge
     Command c;

@@ -195,54 +195,55 @@ TEST(SaverSocRange, NormalizeClampsAndEnforcesHysteresis) {
     EXPECT_EQ(hi, 100u);
 }
 
-TEST(SaverSocRange, HysteresisCycleDischargesToMinThenRechargesToMax) {
-    SaverSocPhase p = BSAVE_SOC_ALLOW;
-    p = saverStepSocPhase(p, true, 75, 60, 85); EXPECT_EQ(p, BSAVE_SOC_ALLOW);
-    p = saverStepSocPhase(p, true, 61, 60, 85); EXPECT_EQ(p, BSAVE_SOC_ALLOW);
+TEST(SaverSocRange, HysteresisCycleHoldsAboveMinThenRechargesToMax) {
+    SaverSocPhase p = BSAVE_SOC_HOLD;
+    p = saverStepSocPhase(p, true, 75, 60, 85); EXPECT_EQ(p, BSAVE_SOC_HOLD);
+    p = saverStepSocPhase(p, true, 61, 60, 85); EXPECT_EQ(p, BSAVE_SOC_HOLD);
     p = saverStepSocPhase(p, true, 60, 60, 85); EXPECT_EQ(p, BSAVE_SOC_RECHARGE);
     p = saverStepSocPhase(p, true, 61, 60, 85); EXPECT_EQ(p, BSAVE_SOC_RECHARGE);
     p = saverStepSocPhase(p, true, 84, 60, 85); EXPECT_EQ(p, BSAVE_SOC_RECHARGE);
-    p = saverStepSocPhase(p, true, 85, 60, 85); EXPECT_EQ(p, BSAVE_SOC_ALLOW);
-    p = saverStepSocPhase(p, true, 84, 60, 85); EXPECT_EQ(p, BSAVE_SOC_ALLOW);
+    p = saverStepSocPhase(p, true, 85, 60, 85); EXPECT_EQ(p, BSAVE_SOC_HOLD);
+    p = saverStepSocPhase(p, true, 84, 60, 85); EXPECT_EQ(p, BSAVE_SOC_HOLD);
     p = saverStepSocPhase(p, true, 59, 60, 85); EXPECT_EQ(p, BSAVE_SOC_RECHARGE);
 }
 
 TEST(SaverSocRange, IgnoresStaleZeroSocBeforeBatteryBlockValid) {
-    EXPECT_EQ(saverStepSocPhase(BSAVE_SOC_ALLOW, false, 0, 60, 85), BSAVE_SOC_ALLOW);
+    EXPECT_EQ(saverStepSocPhase(BSAVE_SOC_HOLD, false, 0, 60, 85), BSAVE_SOC_HOLD);
     EXPECT_EQ(saverStepSocPhase(BSAVE_SOC_RECHARGE, false, 100, 60, 85), BSAVE_SOC_RECHARGE);
-    EXPECT_EQ(saverStepSocPhase(BSAVE_SOC_ALLOW, true, 50, 0, 85), BSAVE_SOC_HOLD);
+    EXPECT_EQ(saverStepSocPhase(BSAVE_SOC_RECHARGE, true, 50, 0, 85), BSAVE_SOC_HOLD);
 }
 
 TEST(BatteryEta, ChargingAndDischargingTargets) {
-    // 15 kWh pack, 60% -> 85% at +2000 W => 3750 Wh / 2000 W = 112.5 min -> 113 min
-    BatteryEta e = computeBatteryEta(60, 2000, 15000, true, 60, 85);
+    // 15 kWh pack, top-up recharging 60% -> 85% at +2000 W => 3750 Wh / 2000 W = 112.5 -> 113 min
+    BatteryEta e = computeBatteryEta(60, 2000, 15000, true, 85);
     EXPECT_EQ(e.minutes, 113);
     EXPECT_EQ(e.targetSoc, 85u);
     EXPECT_TRUE(e.charging);
 
+    // Solar charging while holding (not in grid top-up) -> time to 100%
+    e = computeBatteryEta(75, 1500, 15000, false, 85);
+    EXPECT_EQ(e.minutes, 150);
+    EXPECT_EQ(e.targetSoc, 100u);
+    EXPECT_TRUE(e.charging);
+
     // Already >= socMax while charging -> time to 100%
-    e = computeBatteryEta(90, 1500, 15000, true, 60, 85);
+    e = computeBatteryEta(90, 1500, 15000, true, 85);
     EXPECT_EQ(e.minutes, 60);
     EXPECT_EQ(e.targetSoc, 100u);
 
-    // Discharging in Battery Saver -> time to floor (60%)
-    e = computeBatteryEta(74, -1050, 15000, true, 60, 85);
-    EXPECT_EQ(e.minutes, 120);
-    EXPECT_EQ(e.targetSoc, 60u);
-    EXPECT_FALSE(e.charging);
-
-    // Discharging in Auto -> time to 0%
-    e = computeBatteryEta(50, -1500, 15000, false, 60, 85);
+    // Discharging (e.g. Auto / EPS off-grid) -> time to 0%
+    e = computeBatteryEta(50, -1500, 15000, false, 85);
     EXPECT_EQ(e.minutes, 300);
     EXPECT_EQ(e.targetSoc, 0u);
+    EXPECT_FALSE(e.charging);
 }
 
 TEST(BatteryEta, GuardsIdleAndUnsetCapacity) {
-    EXPECT_EQ(computeBatteryEta(60, 2000, 0, true, 60, 85).minutes, -1);
-    EXPECT_EQ(computeBatteryEta(60, 40, 15000, true, 60, 85).minutes, -1);
-    EXPECT_EQ(computeBatteryEta(60, -40, 15000, true, 60, 85).minutes, -1);
-    EXPECT_EQ(computeBatteryEta(100, 2000, 15000, false, 60, 85).minutes, -1);
-    EXPECT_EQ(computeBatteryEta(0, -2000, 15000, false, 60, 85).minutes, -1);
+    EXPECT_EQ(computeBatteryEta(60, 2000, 0, true, 85).minutes, -1);
+    EXPECT_EQ(computeBatteryEta(60, 40, 15000, true, 85).minutes, -1);
+    EXPECT_EQ(computeBatteryEta(60, -40, 15000, true, 85).minutes, -1);
+    EXPECT_EQ(computeBatteryEta(100, 2000, 15000, false, 85).minutes, -1);
+    EXPECT_EQ(computeBatteryEta(0, -2000, 15000, false, 85).minutes, -1);
 }
 
 TEST(BatteryCapResolve, AutoDerivesForPylontechForceH2AndBts5kWithManualOverride) {
