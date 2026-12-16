@@ -117,6 +117,7 @@ void setup() {
     delay(500);
     inverter.readSerialNumber();
     inverter.readPassiveTimeout();   // decides whether keep-alives are needed
+    inverter.readBatteryCapacity();  // optional 0x066B (V12+ / G3 V1.39+) for auto ETA
 
     if (!configLoaded) {
         char name[EE_NAME_LEN];
@@ -166,7 +167,10 @@ void setup() {
     // or another Modbus client while we are running.
     taskManager.scheduleFixedRate(3600000, []() {
         STAGE(STAGE_PASSIVE_TMO);
-        if (!inverter.hasError()) inverter.readPassiveTimeout();
+        if (!inverter.hasError()) {
+            inverter.readPassiveTimeout();
+            inverter.readBatteryCapacity();
+        }
     });
     taskManager.scheduleFixedRate(60000, []() {
         STAGE(STAGE_HEALTH);

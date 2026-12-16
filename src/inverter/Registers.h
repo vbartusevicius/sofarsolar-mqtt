@@ -36,8 +36,11 @@
 #define REG_INV_POWER      0x0485   // S16 × 10  → W
 #define REG_GRID_POWER     0x0488   // S16 × 10  → W  (+export / −import)
 #define REG_GRID_VOLTAGE   0x048D   // U16 / 10  → V  (L1)
+#define REG_GRID_I_L1      0x048E   // U16 / 100 → A  (L1)
 #define REG_GRID_V_L2      0x0498   // U16 / 10  → V  (L2)
+#define REG_GRID_I_L2      0x0499   // U16 / 100 → A  (L2)
 #define REG_GRID_V_L3      0x04A3   // U16 / 10  → V  (L3)
+#define REG_GRID_I_L3      0x04A4   // U16 / 100 → A  (L3)
 #define REG_LOAD_POWER     0x04AF   // S16 × 10  → W
 // PV
 #define REG_PV1_V          0x0584   // U16 / 10  → V
@@ -66,6 +69,9 @@
 #define REG_BATT_TOT_W     0x0667   // S16 × 100 → W
 #define REG_BATT_AVG_SOC   0x0668   // U16 → %
 #define REG_BATT_AVG_SOH   0x0669   // U16 → %
+#define REG_BATT_CAP_AH    0x066B   // U16 → Ah (optional, G3 V1.39+ / V12+ live total capacity)
+#define REG_BATT_PROTO     0x1046   // U16 → BatConfig_Protocol (1=Pylontech, 11=BTS 5K)
+#define BATT_PROTO_BTS5K   11
 // Energy counters (U32 = 2 registers each)
 #define REG_GEN_TODAY      0x0684   // U32 / 100 → kWh
 #define REG_GEN_TOTAL      0x0686   // U32 / 10  → kWh

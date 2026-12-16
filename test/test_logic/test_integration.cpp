@@ -33,7 +33,12 @@ static const SchemaEntry ALL_SCHEMA[] = {
 struct FakeInverterBus {
     static int16_t  gridPowerW;
     static int16_t  battPowerW;
+    static uint16_t battVoltageDeciV;
     static uint16_t batterySoc;
+    static uint16_t battSoh;
+    static uint16_t battCapAh066B;
+    static bool     reject066B;
+    static uint16_t battProto;
     static uint16_t workingMode;
     static bool     corruptNextWrite;
     static bool     allowNativeWindow;
@@ -46,7 +51,12 @@ struct FakeInverterBus {
         fakeClock().now   = 10000;
         gridPowerW        = 0;
         battPowerW        = 0;
+        battVoltageDeciV  = 2880;   // 288.0 V (3-module Force H2)
         batterySoc        = 75;
+        battSoh           = 100;
+        battCapAh066B     = 0;
+        reject066B        = false;
+        battProto         = 1;      // Pylontech
         workingMode       = WORK_MODE_PASSIVE;
         corruptNextWrite  = false;
         allowNativeWindow = true;
@@ -94,7 +104,18 @@ struct FakeInverterBus {
                 size_t off = 3 + (REG_GRID_POWER - REG_GRID_START) * 2;
                 resp[off]     = (uint8_t)((rawGrid >> 8) & 0xFF);
                 resp[off + 1] = (uint8_t)(rawGrid & 0xFF);
+                auto putU16 = [&](uint16_t rAddr, uint16_t val) {
+                    size_t o = 3 + (rAddr - REG_GRID_START) * 2;
+                    resp[o]     = (uint8_t)((val >> 8) & 0xFF);
+                    resp[o + 1] = (uint8_t)(val & 0xFF);
+                };
+                putU16(REG_GRID_I_L1, 1234);   // 12.34 A
+                putU16(REG_GRID_I_L2, 567);    //  5.67 A
+                putU16(REG_GRID_I_L3, 890);    //  8.90 A
             } else if (reg == REG_BATT_START && count == REG_BATT_COUNT) {
+                size_t vOff = 3 + (REG_BATT_V - REG_BATT_START) * 2;
+                resp[vOff]     = (uint8_t)((battVoltageDeciV >> 8) & 0xFF);
+                resp[vOff + 1] = (uint8_t)(battVoltageDeciV & 0xFF);
                 int16_t rawBatt = (int16_t)(battPowerW / 10);
                 size_t wOff = 3 + (REG_BATT_W - REG_BATT_START) * 2;
                 resp[wOff]     = (uint8_t)((rawBatt >> 8) & 0xFF);
@@ -102,6 +123,20 @@ struct FakeInverterBus {
                 size_t off = 3 + (REG_BATT_SOC - REG_BATT_START) * 2;
                 resp[off]     = (uint8_t)((batterySoc >> 8) & 0xFF);
                 resp[off + 1] = (uint8_t)(batterySoc & 0xFF);
+                size_t sohOff = 3 + (REG_BATT_SOH - REG_BATT_START) * 2;
+                resp[sohOff]     = (uint8_t)((battSoh >> 8) & 0xFF);
+                resp[sohOff + 1] = (uint8_t)(battSoh & 0xFF);
+            } else if (reg == REG_BATT_CAP_AH && count == 1) {
+                if (reject066B) {
+                    Serial.rx.push_back(slave);
+                    Serial.rx.push_back((uint8_t)(FC_READ_HOLDING | 0x80));
+                    return;
+                }
+                resp[3] = (uint8_t)((battCapAh066B >> 8) & 0xFF);
+                resp[4] = (uint8_t)(battCapAh066B & 0xFF);
+            } else if (reg == REG_BATT_PROTO && count == 1) {
+                resp[3] = (uint8_t)((battProto >> 8) & 0xFF);
+                resp[4] = (uint8_t)(battProto & 0xFF);
             } else if (reg == REG_WORKING_MODE && count == 1) {
                 resp[3] = (uint8_t)((workingMode >> 8) & 0xFF);
                 resp[4] = (uint8_t)(workingMode & 0xFF);
@@ -135,7 +170,12 @@ struct FakeInverterBus {
 
 int16_t  FakeInverterBus::gridPowerW        = 0;
 int16_t  FakeInverterBus::battPowerW        = 0;
+uint16_t FakeInverterBus::battVoltageDeciV  = 2880;
 uint16_t FakeInverterBus::batterySoc        = 75;
+uint16_t FakeInverterBus::battSoh           = 100;
+uint16_t FakeInverterBus::battCapAh066B     = 0;
+bool     FakeInverterBus::reject066B        = false;
+uint16_t FakeInverterBus::battProto         = 1;
 uint16_t FakeInverterBus::workingMode       = WORK_MODE_PASSIVE;
 bool     FakeInverterBus::corruptNextWrite  = false;
 bool     FakeInverterBus::allowNativeWindow = true;
@@ -147,7 +187,7 @@ int32_t  FakeInverterBus::lastMaxWritten    = -999999;
 
 TEST(TelemetrySchema, AllKeysAndNamesAreUniqueAndComplete) {
     constexpr size_t N = sizeof(ALL_SCHEMA) / sizeof(ALL_SCHEMA[0]);
-    EXPECT_EQ(N, 49u);
+    EXPECT_EQ(N, 52u);
     for (size_t i = 0; i < N; i++) {
         ASSERT_NE(ALL_SCHEMA[i].key, nullptr);
         ASSERT_NE(ALL_SCHEMA[i].name, nullptr);
@@ -653,10 +693,11 @@ TEST(Integration, StateJsonSuppliesEveryWebUiField) {
         "working_mode", "working_mode_name", "run_state_name", "data_fresh",
         "mode", "bsave_strategy", "bsave_soc_min", "bsave_soc_max",
         "bsave_topup_w", "bsave_soc_phase", "battery_save_target",
-        "charge_power", "auto_limit", "batt_cap_wh", "batt_eta_min", "batt_eta_soc",
+        "charge_power", "auto_limit", "batt_cap_wh", "batt_cap_ah", "batt_eta_min", "batt_eta_soc",
         "pv_total", "pv1_voltage", "pv1_current", "pv1_power",
         "pv2_voltage", "pv2_current", "pv2_power",
-        "grid_power", "grid_voltage", "grid_voltage_l2", "grid_voltage_l3", "grid_freq",
+        "grid_power", "grid_voltage", "grid_voltage_l2", "grid_voltage_l3",
+        "grid_current_l1", "grid_current_l2", "grid_current_l3", "grid_freq",
         "load_power", "inverter_power", "inverter_self_w", "self_sufficiency",
         "batt_power", "batt_voltage", "batt_current", "batt_soc", "batt_soh", "batt_temp", "batt_cycles",
         "batt2_power", "batt2_voltage", "batt2_current", "batt2_soc", "batt2_soh", "batt2_temp", "batt2_cycles",
@@ -672,4 +713,59 @@ TEST(Integration, StateJsonSuppliesEveryWebUiField) {
     EXPECT_EQ(doc["batt_cap_wh"].as<uint32_t>(), 15000u);
     EXPECT_EQ(doc["batt_eta_soc"].as<int>(), 85);
     EXPECT_EQ(doc["batt_eta_min"].as<int>(), 113);  // 25% of 15 kWh at 2000 W = 112.5 -> 113 min
+    EXPECT_NEAR(inv.data().gridCurrentL1, 12.34f, 0.005f);
+    EXPECT_NEAR(inv.data().gridCurrentL2,  5.67f, 0.005f);
+    EXPECT_NEAR(inv.data().gridCurrentL3,  8.90f, 0.005f);
+    std::string wire;
+    serializeJson(doc, wire);
+    EXPECT_NE(wire.find("\"grid_current_l1\":12.34"), std::string::npos);
+    EXPECT_NE(wire.find("\"grid_current_l2\":5.67"),  std::string::npos);
+    EXPECT_NE(wire.find("\"grid_current_l3\":8.90"),  std::string::npos);
+}
+
+TEST(Integration, AutoBatteryCapacityFromInverterDrivesEta) {
+    FakeInverterBus::reset();
+    FakeInverterBus::battVoltageDeciV = 2880;   // 288.0 V (Pylontech Force H2 3-module)
+    FakeInverterBus::battCapAh066B    = 37;     // 37 Ah -> 10,656 Wh
+    FakeInverterBus::battProto        = 1;      // Pylontech
+    FakeInverterBus::batterySoc       = 60;
+    FakeInverterBus::battPowerW       = 2000;
+
+    Modbus mb;
+    Inverter inv(mb);
+    BatterySaver bs(inv);
+    EEConfig cfg;
+    cfg.begin();
+    ModeController ctrl(inv, bs, cfg);
+
+    ASSERT_TRUE(inv.readBatteryCapacity());
+    EXPECT_EQ(inv.battCapAh(), 37u);
+    EXPECT_EQ(inv.battProto(), 1u);
+
+    ctrl.setMode(Mode::BatterySaver);
+    for (int i = 0; i < 8; i++) inv.pollStep();
+    ctrl.tick();
+
+    LinkStatus link;
+    link.battCapWh = 0;   // auto-detect from inverter
+    JsonDocument doc;
+    fillStateJson(doc, inv, bs, ctrl, link);
+    EXPECT_EQ(doc["batt_cap_ah"].as<uint16_t>(), 37u);
+    EXPECT_EQ(doc["batt_cap_wh"].as<uint32_t>(), 10656u);
+    EXPECT_EQ(doc["batt_eta_soc"].as<int>(), 85);
+    EXPECT_EQ(doc["batt_eta_min"].as<int>(), 80);   // 25% of 10,656 Wh = 2664 Wh / 2000 W = 79.92 -> 80 min
+
+    // Pre-V12 inverter rejecting 0x066B: disables future probes cleanly (no spam, ETA stays hidden)
+    FakeInverterBus::reset();
+    FakeInverterBus::reject066B = true;
+    Inverter invOld(mb);
+    ASSERT_TRUE(invOld.pollStep());   // mark link online (_error == false)
+    uint32_t txBefore = Serial.writeCalls;
+    EXPECT_FALSE(invOld.readBatteryCapacity());
+    EXPECT_EQ(invOld.battCapAh(), 0u);
+    uint32_t txAfterFirst = Serial.writeCalls;
+    EXPECT_GT(txAfterFirst, txBefore);
+    // Second call must not touch the bus again
+    EXPECT_FALSE(invOld.readBatteryCapacity());
+    EXPECT_EQ(Serial.writeCalls, txAfterFirst);
 }

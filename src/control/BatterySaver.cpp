@@ -122,8 +122,8 @@ bool BatterySaver::stepNative(const InverterData& d) {
     // Re-asserts only if _maxPower changed in Web UI or keep-alive is due
     _inv.sendPassiveRange(0, _maxPower);
     _targetPower = _maxPower;
-    int32_t  battW = saverEffectiveBattPower(d.batteryPower, d.batt2Power);
-    uint16_t soc   = saverEffectiveBattSoc(d.batterySOC, d.batt2SOC);
+    int32_t  battW = saverEffectiveBattPower(d.batteryPower, d.hasBatt2() ? d.batt2Power : 0);
+    uint16_t soc   = saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0);
     if (!saverNativeShouldFallback(d.gridPower, battW, soc,
                                    _maxPower, _minDelta, d.sampleSeq,
                                    _lastSampleSeq, _nativeFailStreak)) {
@@ -188,7 +188,7 @@ void BatterySaver::update() {
     if (_socMin > 0) {
         if ((d.blockOk & BLOCK_BATT) == 0) return;   // wait for real SOC first
 
-        uint16_t soc = saverEffectiveBattSoc(d.batterySOC, d.batt2SOC);
+        uint16_t soc = saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0);
         SaverSocPhase next = saverStepSocPhase(_socPhase, true, soc, _socMin, _socMax);
         if (next != _socPhase) {
             char lb[72];

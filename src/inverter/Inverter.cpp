@@ -52,6 +52,9 @@ bool Inverter::readGridBlock() {
     _data.gridVoltage   = r.u16(REG_GRID_VOLTAGE) / 10.0f;
     _data.gridVoltageL2 = r.u16(REG_GRID_V_L2)    / 10.0f;
     _data.gridVoltageL3 = r.u16(REG_GRID_V_L3)    / 10.0f;
+    _data.gridCurrentL1 = r.u16(REG_GRID_I_L1)    / 100.0f;
+    _data.gridCurrentL2 = r.u16(REG_GRID_I_L2)    / 100.0f;
+    _data.gridCurrentL3 = r.u16(REG_GRID_I_L3)    / 100.0f;
     _data.loadPower     = r.s16(REG_LOAD_POWER)   * 10L;
     _data.sampleSeq++;
     if (_data.sampleSeq == 0) _data.sampleSeq = 1;
@@ -254,6 +257,36 @@ bool Inverter::readPassiveTimeout() {
     snprintf(lb, sizeof(lb), "passive timeout=%us action=%u keepalive=%lus",
              (unsigned)_passiveTimeoutS, (unsigned)_timeoutAction,
              (unsigned long)(_keepaliveMs / 1000));
+    appLog.add("INV", lb);
+    return true;
+}
+
+bool Inverter::readBatteryCapacity() {
+    if (_battCapUnsupported) return false;
+
+    // Only trust live BMS-aggregated capacity (0x066B, G3 V1.39+ / V12+).
+    // Do NOT fall back to 0x104F (BatConfig_Capacity): its factory default is
+    // 50 Ah even when unconfigured, which would fabricate wrong kWh/ETA on
+    // older firmware. If 0x066B is rejected while the inverter is online, stop
+    // probing so older firmware never gets hourly Modbus exception spam.
+    uint8_t buf[2], sz = 0;
+    if (!readBlock(REG_BATT_CAP_AH, 1, buf, sz) || sz < 2) {
+        if (!_error) _battCapUnsupported = true;
+        return false;
+    }
+    uint16_t cap = (uint16_t)((buf[0] << 8) | buf[1]);
+    if (cap == 0 || cap == 0xFFFF) return false;
+
+    sz = 0;
+    if (readBlock(REG_BATT_PROTO, 1, buf, sz) && sz >= 2) {
+        uint16_t p = (uint16_t)((buf[0] << 8) | buf[1]);
+        if (p != 0xFFFF) _battProto = p;
+    }
+
+    _battCapAh = cap;
+    char lb[64];
+    snprintf(lb, sizeof(lb), "batt cap=%uAh proto=%u",
+             (unsigned)_battCapAh, (unsigned)_battProto);
     appLog.add("INV", lb);
     return true;
 }

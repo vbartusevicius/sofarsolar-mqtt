@@ -244,3 +244,23 @@ TEST(BatteryEta, GuardsIdleAndUnsetCapacity) {
     EXPECT_EQ(computeBatteryEta(100, 2000, 15000, false, 60, 85).minutes, -1);
     EXPECT_EQ(computeBatteryEta(0, -2000, 15000, false, 60, 85).minutes, -1);
 }
+
+TEST(BatteryCapResolve, AutoDerivesForPylontechForceH2AndBts5kWithManualOverride) {
+    // Pylontech Force H2 (proto=1, series HV, 37 Ah): 2/3/4 modules at 192/288/384 V
+    EXPECT_EQ(resolveBatteryCapWh(0, 37, 1, 192.0f, 100), 7104u);
+    EXPECT_EQ(resolveBatteryCapWh(0, 37, 1, 288.0f, 100), 10656u);
+    EXPECT_EQ(resolveBatteryCapWh(0, 37, 1, 384.0f, 100), 14208u);
+    // SOH scales auto capacity when in valid range
+    EXPECT_EQ(resolveBatteryCapWh(0, 37, 1, 384.0f, 95), 13498u);
+
+    // Sofar BTS 5K (proto=11): BDU bus is ~400 V, Ah is rated at 51.2 V/module
+    EXPECT_EQ(resolveBatteryCapWh(0, 300, BATT_PROTO_BTS5K, 400.0f, 100), 15360u);
+
+    // Manual override always wins over inverter Ah
+    EXPECT_EQ(resolveBatteryCapWh(14200, 37, 1, 384.0f, 95), 14200u);
+
+    // Missing voltage or bogus Ah returns 0
+    EXPECT_EQ(resolveBatteryCapWh(0, 37, 1, 0.0f, 100), 0u);
+    EXPECT_EQ(resolveBatteryCapWh(0, 0, 1, 384.0f, 100), 0u);
+    EXPECT_EQ(resolveBatteryCapWh(0, 0xFFFF, 1, 384.0f, 100), 0u);
+}

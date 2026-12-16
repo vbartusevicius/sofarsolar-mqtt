@@ -39,6 +39,9 @@
     X("grid_voltage",    gridVoltage,      1, "Grid Voltage L1",          "V",   "voltage",   "measurement") \
     X("grid_voltage_l2", gridVoltageL2,    1, "Grid Voltage L2",          "V",   "voltage",   "measurement") \
     X("grid_voltage_l3", gridVoltageL3,    1, "Grid Voltage L3",          "V",   "voltage",   "measurement") \
+    X("grid_current_l1", gridCurrentL1,    2, "Grid Current L1",          "A",   "current",   "measurement") \
+    X("grid_current_l2", gridCurrentL2,    2, "Grid Current L2",          "A",   "current",   "measurement") \
+    X("grid_current_l3", gridCurrentL3,    2, "Grid Current L3",          "A",   "current",   "measurement") \
     X("pv1_voltage",     pv1Voltage,       1, "PV1 Voltage",              "V",   "voltage",   "measurement") \
     X("pv1_current",   pv1Current,       2, "PV1 Current",              "A",   "current",   "measurement") \
     X("pv2_voltage",   pv2Voltage,       1, "PV2 Voltage",              "V",   "voltage",   "measurement") \

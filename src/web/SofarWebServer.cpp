@@ -4,6 +4,7 @@
 #include <WiFiUdp.h>
 #include "Config.h"
 #include "config/EEConfig.h"
+#include "inverter/Derived.h"
 #include "inverter/Inverter.h"
 #include "control/BatterySaver.h"
 #include "network/MqttManager.h"
@@ -95,7 +96,12 @@ void SofarWebServer::handleSettings() {
     doc["bsSocMin"]        = _bs.socMin();
     doc["bsSocMax"]        = _bs.socMax();
     doc["bsTopupW"]        = _bs.topupPower();
+    const InverterData& id = _inv.data();
+    float    refV   = id.battVoltage > 1.0f ? id.battVoltage : (id.hasBatt2() ? id.batt2Voltage : 0.0f);
+    uint16_t refSoh = id.battSOH > 0 ? id.battSOH : (id.hasBatt2() ? id.batt2SOH : 0);
     doc["battCapWh"]       = _cfg.battCapWh();
+    doc["invCapAh"]        = _inv.battCapAh();
+    doc["invCapWh"]        = resolveBatteryCapWh(0, _inv.battCapAh(), _inv.battProto(), refV, refSoh);
     doc["passiveTimeoutS"] = _inv.passiveTimeoutS();
     doc["timeoutAction"]   = _inv.timeoutAction();
     doc["keepaliveS"]      = _inv.keepaliveMs() / 1000;

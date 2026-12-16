@@ -28,6 +28,9 @@ struct InverterData {
     float    gridVoltage       = 0;      // V  (L1)
     float    gridVoltageL2     = 0;      // V  (L2)
     float    gridVoltageL3     = 0;      // V  (L3)
+    float    gridCurrentL1     = 0;      // A  (L1)
+    float    gridCurrentL2     = 0;      // A  (L2)
+    float    gridCurrentL3     = 0;      // A  (L3)
     int32_t  loadPower         = 0;      // W
     // PV
     float    pv1Voltage    = 0;      // V
@@ -78,7 +81,8 @@ struct InverterData {
     uint8_t  blockOk   = 0;   // InverterBlock bits
     bool     valid     = false;
 
-    bool fresh() const { return (blockOk & BLOCK_FAST_MASK) == BLOCK_FAST_MASK; }
+    bool fresh()    const { return (blockOk & BLOCK_FAST_MASK) == BLOCK_FAST_MASK; }
+    bool hasBatt2() const { return batt2Power != 0 || batt2Current != 0.0f || batt2Voltage > 1.0f; }
 };
 
 #endif // SOFAR_INVERTER_DATA_H

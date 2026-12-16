@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "Tuning.h"
 #include "inverter/InverterData.h"
+#include "inverter/Registers.h"
 
 // Values computed from raw registers. Calculated once, here, and published,
 // so the LCD, web UI and Home Assistant all show the same number.
@@ -60,8 +61,31 @@ struct BatteryEta {
     bool    charging  = false;
 };
 
+// Resolves usable battery energy (Wh) for ETA calculations:
+//   1. Explicit user setting (manualCapWh > 0) always wins.
+//   2. Otherwise auto-derive from inverter Ah register (0x066B on G3 V1.39+ / V12+):
+//      - Sofar BTS 5K (protocol 11): BDU boosts to ~400 V while Ah is rated at 51.2 V/module.
+//      - Series HV packs (e.g. Pylontech Force H2, Amass): Ah * pack voltage.
+//      Scaled by SOH when valid (50..100%).
+inline uint32_t resolveBatteryCapWh(uint32_t manualCapWh, uint16_t invCapAh,
+                                    uint16_t invProto, float battVoltageV,
+                                    uint16_t battSoh)
+{
+    if (manualCapWh > 0) return manualCapWh > BATT_CAP_WH_MAX ? BATT_CAP_WH_MAX : manualCapWh;
+    if (invCapAh == 0 || invCapAh >= 10000) return 0;
+
+    float nomV = (invProto == BATT_PROTO_BTS5K) ? 51.2f : battVoltageV;
+    if (nomV < 40.0f) return 0;
+
+    float wh = (float)invCapAh * nomV;
+    if (battSoh >= 50 && battSoh <= 100) wh *= (float)battSoh / 100.0f;
+    if (wh < 100.0f) return 0;
+    if (wh > (float)BATT_CAP_WH_MAX) return BATT_CAP_WH_MAX;
+    return (uint32_t)(wh + 0.5f);
+}
+
 // Linear time-to-target/floor estimate from current SOC, net battery power, and
-// user-configured usable capacity (Wh). Computed once here and published.
+// usable capacity (Wh). Computed once here and published.
 inline BatteryEta computeBatteryEta(uint16_t soc, int32_t battPowerW,
                                     uint32_t capacityWh, bool saverActive,
                                     uint8_t socMin, uint8_t socMax)

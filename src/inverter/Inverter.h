@@ -24,6 +24,12 @@ public:
     uint16_t passiveTimeoutS() const { return _passiveTimeoutS; }
     uint16_t timeoutAction()   const { return _timeoutAction; }
 
+    // Reads optional live battery capacity (0x066B) + protocol (0x1046).
+    // Safe on older pre-V12 HYD firmware: if unsupported, disables further probes.
+    bool     readBatteryCapacity();
+    uint16_t battCapAh() const { return _battCapAh; }
+    uint16_t battProto() const { return _battProto; }
+
     bool hasError() const              { return _error; }
     bool isPassiveMode() const         { return _data.valid && _data.workingMode == WORK_MODE_PASSIVE; }
     const InverterData& data() const   { return _data; }
@@ -43,6 +49,9 @@ private:
     uint32_t      _keepaliveMs   = PASSIVE_KEEPALIVE_MS;
     uint16_t      _passiveTimeoutS = 0;   // 0x1184, 0 = disabled
     uint16_t      _timeoutAction   = 0;   // 0x1185, 0 = force standby
+    uint16_t      _battCapAh       = 0;   // 0x066B, 0 = unsupported / unknown
+    uint16_t      _battProto       = 0;   // 0x1046, battery protocol id
+    bool          _battCapUnsupported = false;
     uint8_t       _slowTick        = 0;   // fast-poll counter for slow tier
     uint8_t       _pollStep        = 0;
     bool          _slowCycle       = true;
