@@ -372,12 +372,12 @@ details.drawer summary:hover .chv,.adv summary:hover .chv{border-color:var(--lin
 
       <div class="bal">
         <div>
-          <div class="bal-hd"><span>Sources (In)</span><b class="mono" id="in-tot">0 W</b></div>
+          <div class="bal-hd"><span>Power Sources</span><span style="color:var(--ink3);font-weight:400">Where it comes from</span></div>
           <div class="bar" id="bar-in"></div>
           <div class="leg mono" id="leg-in"></div>
         </div>
         <div>
-          <div class="bal-hd"><span>Uses (Out)</span><b class="mono" id="out-tot">0 W</b></div>
+          <div class="bal-hd"><span>Power Uses</span><span style="color:var(--ink3);font-weight:400">Where it goes</span></div>
           <div class="bar" id="bar-out"></div>
           <div class="leg mono" id="leg-out"></div>
         </div>
@@ -483,6 +483,9 @@ function fmtEta(m){
   var h=Math.floor(m/60),r=m%60;
   return h>0?(r?h+"h "+r+"m":h+"h"):(r+"m");
 }
+var FAULTS={1:"Grid over-voltage",2:"Grid under-voltage",3:"Grid over-frequency",4:"Grid under-frequency",5:"Leakage current fault",9:"Grid loss",17:"DC bus over-voltage",33:"Battery over-voltage",34:"Battery under-voltage",41:"BMS communication fault",42:"Low PV insulation",49:"Inverter over-temperature",65:"EPS overload"};
+function faultCode(id){var s=String(id||0);while(s.length<3)s="0"+s;return"ID"+s;}
+function faultText(id){return FAULTS[id]?(faultCode(id)+" \u2014 "+FAULTS[id]):faultCode(id);}
 function row(a,b,c,d){return"<tr><td>"+a+'</td><td class="num">'+b+(c!==undefined?'</td><td class="num">'+c:"")+(d!==undefined?'</td><td class="num">'+d:"")+"</td></tr>";}
 function setMsg(id,txt,err){var m=el(id);m.textContent=txt;m.className="msg"+(err?" err":"");}
 function sw(i){for(var k=0;k<3;k++){el("pn"+k).className="pane"+(k===i?" active":"");el("tb"+k).className=k===i?"active":"";}}
@@ -505,6 +508,7 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
   el("hdr-meta").textContent=(d.serial_number||"--")+" \u00b7 "+(d.firmware||"--");
   var issues=[];
   if(!d.modbus_ok)issues.push("RS485 offline");
+  if((d.fault_id||0)>0)issues.push("Fault "+faultCode(d.fault_id));
   if(!d.passive_mode_ok)issues.push("Not Passive");
   if(!d.mqtt_ok)issues.push("MQTT offline");
   el("hdot").className="dot"+(issues.length?" bad":"");
@@ -512,11 +516,13 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
 
   var al=el("alrt");
   if(!d.modbus_ok){al.className="alert show";el("alrt-txt").textContent="No inverter response over RS485. Live readings are paused.";el("alrt-code").textContent="MODBUS";}
+  else if((d.fault_id||0)>0){var extra=(d.fault_count||0)>1?(" (+"+(d.fault_count-1)+" more)"):"";al.className="alert show";el("alrt-txt").textContent="Inverter fault: "+faultText(d.fault_id)+extra;el("alrt-code").textContent=faultCode(d.fault_id);}
   else if(!d.passive_mode_ok){al.className="alert show";el("alrt-txt").textContent="Inverter is in "+(d.working_mode_name||("mode "+d.working_mode))+" \u2014 passive commands are ignored until Passive mode is enabled.";el("alrt-code").textContent="0x1110="+d.working_mode;}
   else al.className="alert";
 
   var m=d.mode||"auto",st=d.bsave_strategy||"off",lo=d.bsave_soc_min||0,hi=d.bsave_soc_max||0,tw=d.bsave_topup_w||0;
   var etaStr=fmtEta(d.batt_eta_min),etaTxt=etaStr?("~"+etaStr+" to "+(d.batt_eta_soc||0)+"%"):"";
+  var epsStr=fmtEta(d.eps_runtime_min),epsTxt=epsStr?("~"+epsStr+" EPS backup"):"";
   function setHero(cls,label,val,sub){
     el("h-state").className="h-state"+(cls?" "+cls:"");
     el("h-stxt").textContent=label;
@@ -524,8 +530,8 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
     el("h-sub").textContent=sub||"";
   }
   if(m==="battery_saver"&&st==="topup"){setHero("ok","Recharging","Target "+hi+"%",fw(d.battery_save_target)+" W"+(etaStr?(" \u00b7 ~"+etaStr+" left"):" \u00b7 PV + grid"));}
-  else if(m==="battery_saver"&&lo>0){setHero("pv","Holding (EPS)","Reserve \u2265"+lo+"%",etaTxt||("Top-up to "+hi+"% if \u2264"+lo+"%"));}
-  else if(m==="battery_saver"){setHero("pv","Holding (EPS)","Solar only",etaTxt);}
+  else if(m==="battery_saver"&&lo>0){setHero("pv","Holding (EPS)","Reserve \u2265"+lo+"%",etaTxt||epsTxt||("Top-up to "+hi+"% if \u2264"+lo+"%"));}
+  else if(m==="battery_saver"){setHero("pv","Holding (EPS)","Solar only",etaTxt||epsTxt);}
   else if(m==="charge"){var cw=d.charge_power||0;setHero("ok",cw<0?"Manual discharge":"Manual charge",(cw>0?"+":"")+(cw<0?"\u2212":"")+fw(Math.abs(cw))+" W",etaTxt);}
   else if(m==="standby"){setHero("","Standby","0 W","");}
   else{setHero("","Auto self-use","\u00b1"+fw(d.auto_limit)+" W",etaTxt);}
@@ -585,15 +591,13 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
   el("d-hm").textContent="OUT";
 
   var gIn=gw<0?-gw:0,gOut=gw>0?gw:0,bIn=bw<0?-bw:0,bOut=bw>0?bw:0;
-  var inTot=pv+gIn+bIn,outTot=bOut+hm+gOut+loss,maxS=Math.max(1,inTot,outTot);
-  el("in-tot").textContent=fw(inTot)+" W";
-  el("out-tot").textContent=fw(outTot)+" W";
+  var inTot=pv+gIn+bIn,outTot=bOut+hm+gOut+loss;
   function segs(arr,tot){
     var bh="",lh="";
     arr.forEach(function(x){
       if(x[1]<=0)return;
       var pct=tot>0?Math.round(x[1]/tot*100):0;
-      bh+='<i title="'+x[0]+": "+fw(x[1])+" W ("+pct+'%)" style="width:'+(x[1]/maxS*100).toFixed(1)+'%;background:'+x[2]+'"></i>';
+      bh+='<i title="'+x[0]+": "+fw(x[1])+" W ("+pct+'%)" style="width:'+(tot>0?(x[1]/tot*100).toFixed(1):0)+'%;background:'+x[2]+'"></i>';
       lh+='<span><i class="sw" style="background:'+x[2]+'"></i>'+x[0]+" "+pct+"%</span>";
     });
     return[bh,lh||"<span>Idle</span>"];
@@ -609,21 +613,28 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
   el("t-gr").textContent=(d.today_imp||0)+" / "+(d.today_exp||0)+" kWh";
   el("t-bt").textContent=(d.today_chg||0)+" / "+(d.today_dis||0)+" kWh";
 
+  var iso=(d.pv_insulation||0);
+  var isoVal=iso>0?('<span style="'+(iso<100?"color:var(--warn)":(iso<200?"color:var(--pv)":""))+'">'+fw(iso)+" k\u03a9</span>"):"\u2014";
   el("tb-pv").innerHTML=
     row("MPPT 1",(d.pv1_voltage||0)+" V",(d.pv1_current||0)+" A",fw(d.pv1_power)+" W")+
     row("MPPT 2",(d.pv2_voltage||0)+" V",(d.pv2_current||0)+" A",fw(d.pv2_power)+" W")+
-    row("Combined PV","\u2014","\u2014",fw(pv)+" W");
+    row("Combined PV","\u2014","\u2014",fw(pv)+" W")+
+    row("PV Insulation","\u2014","\u2014",isoVal);
 
+  var vsp=(d.voltage_spread_v||0),eff=(d.conv_eff||0);
   el("tb-gr").innerHTML=
     row("Voltages L1/L2/L3",(d.grid_voltage||0)+" / "+(d.grid_voltage_l2||0)+" / "+(d.grid_voltage_l3||0)+" V")+
     row("Currents L1/L2/L3",(d.grid_current_l1||0)+" / "+(d.grid_current_l2||0)+" / "+(d.grid_current_l3||0)+" A")+
+    row("Grid Power L1/L2/L3",fw(d.grid_power_l1)+" / "+fw(d.grid_power_l2)+" / "+fw(d.grid_power_l3)+" W")+
+    row("Phase Imbalance",fw(d.phase_imbalance_w)+" W"+(vsp>0?(" \u00b7 \u0394"+vsp+" V"):""))+
     row("Grid Frequency",(d.grid_freq||0)+" Hz")+
     row("Inverter AC Out",fw(d.inverter_power)+" W")+
-    row("Inverter Self",fw(d.inverter_self_w)+" W")+
+    row("Inverter Self",fw(d.inverter_self_w)+" W"+(eff>0?(" ("+eff+"% eff)"):""))+
     row("Temp Inv / HS",(d.inverter_temp||0)+" / "+(d.heatsink_temp||0)+" \u00b0C")+
     row("State / Mode",(d.run_state_name||"--")+" / "+(d.working_mode_name||"--"));
 
   var capRow=(d.batt_cap_wh||0)>0?row("Capacity",((d.batt_cap_wh||0)/1000).toFixed(1)+" kWh"+((d.batt_cap_ah||0)>0?(" ("+d.batt_cap_ah+" Ah)"):""),hasB2?"\u2014":undefined):"";
+  var epsRow=(d.batt_cap_wh||0)>0?row("EPS Backup",(epsStr?("~"+epsStr+" \u00b7 "):"")+(d.eps_usable_kwh||0)+" kWh",hasB2?"\u2014":undefined):"";
   var etaRow=etaStr?row("Est. Time to "+(d.batt_eta_soc||0)+"%","~"+etaStr,hasB2?"\u2014":undefined):"";
   el("th-bt").innerHTML=hasB2?'<tr><th>Metric</th><th class="num">Pack 1</th><th class="num">Pack 2</th></tr>':'<tr><th>Metric</th><th class="num">Pack 1</th></tr>';
   el("tb-bt").innerHTML=(hasB2?(
@@ -638,13 +649,14 @@ function u(){fetch("/json").then(function(r){return r.json()}).then(function(d){
     row("Current",(d.batt_current||0)+" A")+
     row("SOC / SOH",(d.batt_soc||0)+"% / "+(d.batt_soh||0)+"%")+
     row("Temp / Cycles",(d.batt_temp||0)+" \u00b0C / "+(d.batt_cycles||0))
-  ))+capRow+etaRow;
+  ))+capRow+epsRow+etaRow;
 
   var ut=Math.floor((d.uptime||0)/1000),sh="";
   function kv(k,v,c){sh+='<div class="kv"><div class="k">'+k+'</div><div class="v mono'+(c?" "+c:"")+'">'+v+"</div></div>";}
   kv("Uptime",Math.floor(ut/3600)+"h "+Math.floor((ut%3600)/60)+"m","");
   kv("RS485 / Modbus",d.modbus_ok?"Connected":"Offline",d.modbus_ok?"ok":"warn");
   kv("Passive Mode",d.passive_mode_ok?"Active":"Off ("+d.working_mode_name+")",d.passive_mode_ok?"ok":"warn");
+  kv("Inverter Fault",(d.fault_id||0)>0?(faultCode(d.fault_id)+((d.fault_count||0)>1?(" (+"+(d.fault_count-1)+")"):"")):"OK",(d.fault_id||0)>0?"warn":"ok");
   kv("MQTT",d.mqtt_ok?"Connected":"Offline",d.mqtt_ok?"ok":"warn");
   kv("Telemetry",d.data_fresh?"Fresh":"Stale",d.data_fresh?"ok":"warn");
   kv("Saver Strategy",st.toUpperCase()+" ("+(d.bsave_soc_phase||"off")+")","");

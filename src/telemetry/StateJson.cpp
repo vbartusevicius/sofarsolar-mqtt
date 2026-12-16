@@ -27,14 +27,20 @@ void fillStateJson(JsonDocument& doc, const Inverter& inv,
     float    refV   = d.battVoltage > 1.0f ? d.battVoltage : (d.hasBatt2() ? d.batt2Voltage : 0.0f);
     uint16_t refSoh = d.battSOH > 0 ? d.battSOH : (d.hasBatt2() ? d.batt2SOH : 0);
     uint32_t capWh  = resolveBatteryCapWh(link.battCapWh, inv.battCapAh(), inv.battProto(), refV, refSoh);
+    uint16_t effSoc  = saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0);
+    int32_t  effPow  = saverEffectiveBattPower(d.batteryPower, d.hasBatt2() ? d.batt2Power : 0);
     bool socRecharging = ctrl.saverActive() && bs.socPhase() == BSAVE_SOC_RECHARGE && bs.topupPower() > 0;
-    BatteryEta eta  = computeBatteryEta(saverEffectiveBattSoc(d.batterySOC, d.hasBatt2() ? d.batt2SOC : 0),
-                                        saverEffectiveBattPower(d.batteryPower, d.hasBatt2() ? d.batt2Power : 0),
-                                        capWh, socRecharging, bs.socMax());
-    doc["batt_cap_wh"]  = capWh;
-    doc["batt_cap_ah"]  = inv.battCapAh();
-    doc["batt_eta_min"] = eta.minutes;
-    doc["batt_eta_soc"] = eta.targetSoc;
+    BatteryEta eta   = computeBatteryEta(effSoc, effPow, capWh, socRecharging, bs.socMax());
+    EpsBackup  eps   = computeEpsBackup(effSoc, d.loadPower, capWh);
+    doc["batt_cap_wh"]      = capWh;
+    doc["batt_cap_ah"]      = inv.battCapAh();
+    doc["batt_eta_min"]     = eta.minutes;
+    doc["batt_eta_soc"]     = eta.targetSoc;
+    doc["eps_runtime_min"]  = eps.minutes;
+    doc["eps_usable_kwh"]   = serialized(dtostrf(eps.usableKwh, 0, 1, fb));
+    doc["conv_eff"]         = serialized(dtostrf(d.convEffPct, 0, 1, fb));
+    doc["voltage_spread_v"] = serialized(dtostrf(d.voltageSpreadV, 0, 1, fb));
+    doc["fault_count"]      = d.faultCount;
     // Mode & control
     doc["battery_save"]        = ctrl.saverActive();
     doc["battery_save_target"] = bs.targetPower();

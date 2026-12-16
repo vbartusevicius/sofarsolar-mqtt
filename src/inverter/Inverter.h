@@ -52,6 +52,7 @@ private:
     uint16_t      _battCapAh       = 0;   // 0x066B, 0 = unsupported / unknown
     uint16_t      _battProto       = 0;   // 0x1046, battery protocol id
     bool          _battCapUnsupported = false;
+    bool          _sysExtSupported    = true; // 0x0404..0x042B (falls back to 0x041A if rejected)
     uint8_t       _slowTick        = 0;   // fast-poll counter for slow tier
     uint8_t       _pollStep        = 0;
     bool          _slowCycle       = true;

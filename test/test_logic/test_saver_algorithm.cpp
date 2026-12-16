@@ -265,3 +265,46 @@ TEST(BatteryCapResolve, AutoDerivesForPylontechForceH2AndBts5kWithManualOverride
     EXPECT_EQ(resolveBatteryCapWh(0, 0, 1, 384.0f, 100), 0u);
     EXPECT_EQ(resolveBatteryCapWh(0, 0xFFFF, 1, 384.0f, 100), 0u);
 }
+
+TEST(DerivedMetrics, ConversionEfficiencyPhaseImbalanceFaultsAndEpsBackup) {
+    // Solar -> AC: 5000 W in, 4850 W out => 97.0%
+    EXPECT_NEAR(computeConversionEfficiencyPct(5000, 0, 4850), 97.0f, 0.05f);
+    // Grid -> Battery top-up: 2100 W AC in, 2000 W batt out => 95.24%
+    EXPECT_NEAR(computeConversionEfficiencyPct(0, 2000, -2100), 95.24f, 0.05f);
+    // Idle (< 300 W) => 0% (hidden)
+    EXPECT_FLOAT_EQ(computeConversionEfficiencyPct(0, 0, -90), 0.0f);
+
+    // Phase imbalance & voltage spread (single-phase guard)
+    EXPECT_EQ(computePhaseImbalanceW(-1400, -300, -200), 1200);
+    EXPECT_NEAR(computeVoltageSpreadV(232.0f, 234.5f, 233.0f), 2.5f, 0.01f);
+    EXPECT_FLOAT_EQ(computeVoltageSpreadV(232.0f, 0.0f, 0.0f), 0.0f);
+
+    // Active fault bitfield decoder (0x0405..0x0410 -> ID001..ID192)
+    uint16_t regs[12] = {};
+    uint8_t cnt = 99;
+    EXPECT_EQ(decodeActiveFaults(regs, 12, cnt), 0u);
+    EXPECT_EQ(cnt, 0u);
+    // ID042 = reg index 2 (0x0407), bit 9 (2*16 + 9 + 1 = 42)
+    regs[2] = (uint16_t)(1u << 9);
+    EXPECT_EQ(decodeActiveFaults(regs, 12, cnt), 42u);
+    EXPECT_EQ(cnt, 1u);
+    // Add ID001 (reg 0 bit 0) -> lowest is 1, count is 2
+    regs[0] = 1u;
+    EXPECT_EQ(decodeActiveFaults(regs, 12, cnt), 1u);
+    EXPECT_EQ(cnt, 2u);
+
+    // EPS backup runtime (10% bottom reserve floor)
+    EpsBackup eps = computeEpsBackup(75, 1000, 15000);
+    EXPECT_NEAR(eps.usableKwh, 9.75f, 0.01f);
+    EXPECT_EQ(eps.minutes, 585);
+    // Unset capacity -> unavailable
+    EXPECT_EQ(computeEpsBackup(75, 1000, 0).minutes, -1);
+    // Low/zero load -> runtime hidden, usable kWh still reported
+    eps = computeEpsBackup(75, 20, 15000);
+    EXPECT_EQ(eps.minutes, -1);
+    EXPECT_NEAR(eps.usableKwh, 9.75f, 0.01f);
+    // At or below 10% floor -> 0 min, 0 kWh
+    eps = computeEpsBackup(10, 1000, 15000);
+    EXPECT_EQ(eps.minutes, 0);
+    EXPECT_FLOAT_EQ(eps.usableKwh, 0.0f);
+}

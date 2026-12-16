@@ -39,6 +39,9 @@ struct FakeInverterBus {
     static uint16_t battCapAh066B;
     static bool     reject066B;
     static uint16_t battProto;
+    static bool     rejectSysExt;
+    static uint16_t insulationKohm;
+    static uint16_t faultWord2;
     static uint16_t workingMode;
     static bool     corruptNextWrite;
     static bool     allowNativeWindow;
@@ -57,6 +60,9 @@ struct FakeInverterBus {
         battCapAh066B     = 0;
         reject066B        = false;
         battProto         = 1;      // Pylontech
+        rejectSysExt      = false;
+        insulationKohm    = 1250;
+        faultWord2        = 0;
         workingMode       = WORK_MODE_PASSIVE;
         corruptNextWrite  = false;
         allowNativeWindow = true;
@@ -109,9 +115,31 @@ struct FakeInverterBus {
                     resp[o]     = (uint8_t)((val >> 8) & 0xFF);
                     resp[o + 1] = (uint8_t)(val & 0xFF);
                 };
+                putU16(REG_GRID_VOLTAGE, 2320); // 232.0 V
+                putU16(REG_GRID_V_L2,    2345); // 234.5 V
+                putU16(REG_GRID_V_L3,    2330); // 233.0 V
                 putU16(REG_GRID_I_L1, 1234);   // 12.34 A
                 putU16(REG_GRID_I_L2, 567);    //  5.67 A
                 putU16(REG_GRID_I_L3, 890);    //  8.90 A
+                putU16(REG_GRID_P_L1, (uint16_t)(int16_t)(-140)); // -1400 W
+                putU16(REG_GRID_P_L2, (uint16_t)(int16_t)(-30));  //  -300 W
+                putU16(REG_GRID_P_L3, (uint16_t)(int16_t)(-20));  //  -200 W
+                putU16(REG_INV_POWER, (uint16_t)(int16_t)(-210)); // -2100 W AC in
+                putU16(REG_LOAD_POWER, 150);                      //  1500 W load
+            } else if (reg == REG_SYS_START && (count == REG_SYS_EXT_COUNT || count == REG_SYS_COUNT)) {
+                if (count == REG_SYS_EXT_COUNT && rejectSysExt) {
+                    Serial.rx.push_back(slave);
+                    Serial.rx.push_back((uint8_t)(FC_READ_HOLDING | 0x80));
+                    return;
+                }
+                size_t fOff = 3 + ((REG_FAULT_START + 2) - REG_SYS_START) * 2;
+                resp[fOff]     = (uint8_t)((faultWord2 >> 8) & 0xFF);
+                resp[fOff + 1] = (uint8_t)(faultWord2 & 0xFF);
+                if (count == REG_SYS_EXT_COUNT) {
+                    size_t iOff = 3 + (REG_INSULATION_K - REG_SYS_START) * 2;
+                    resp[iOff]     = (uint8_t)((insulationKohm >> 8) & 0xFF);
+                    resp[iOff + 1] = (uint8_t)(insulationKohm & 0xFF);
+                }
             } else if (reg == REG_BATT_START && count == REG_BATT_COUNT) {
                 size_t vOff = 3 + (REG_BATT_V - REG_BATT_START) * 2;
                 resp[vOff]     = (uint8_t)((battVoltageDeciV >> 8) & 0xFF);
@@ -176,6 +204,9 @@ uint16_t FakeInverterBus::battSoh           = 100;
 uint16_t FakeInverterBus::battCapAh066B     = 0;
 bool     FakeInverterBus::reject066B        = false;
 uint16_t FakeInverterBus::battProto         = 1;
+bool     FakeInverterBus::rejectSysExt      = false;
+uint16_t FakeInverterBus::insulationKohm    = 1250;
+uint16_t FakeInverterBus::faultWord2        = 0;
 uint16_t FakeInverterBus::workingMode       = WORK_MODE_PASSIVE;
 bool     FakeInverterBus::corruptNextWrite  = false;
 bool     FakeInverterBus::allowNativeWindow = true;
@@ -187,7 +218,7 @@ int32_t  FakeInverterBus::lastMaxWritten    = -999999;
 
 TEST(TelemetrySchema, AllKeysAndNamesAreUniqueAndComplete) {
     constexpr size_t N = sizeof(ALL_SCHEMA) / sizeof(ALL_SCHEMA[0]);
-    EXPECT_EQ(N, 52u);
+    EXPECT_EQ(N, 58u);
     for (size_t i = 0; i < N; i++) {
         ASSERT_NE(ALL_SCHEMA[i].key, nullptr);
         ASSERT_NE(ALL_SCHEMA[i].name, nullptr);
@@ -670,6 +701,7 @@ TEST(Integration, StateJsonSuppliesEveryWebUiField) {
     FakeInverterBus::reset();
     FakeInverterBus::batterySoc = 60;
     FakeInverterBus::battPowerW = 2000;
+    FakeInverterBus::faultWord2 = (uint16_t)(1u << 9);  // ID042
     Modbus mb;
     Inverter inv(mb);
     BatterySaver bs(inv);
@@ -699,11 +731,14 @@ TEST(Integration, StateJsonSuppliesEveryWebUiField) {
         "mode", "bsave_strategy", "bsave_soc_min", "bsave_soc_max",
         "bsave_topup_w", "bsave_soc_phase", "battery_save_target",
         "charge_power", "auto_limit", "batt_cap_wh", "batt_cap_ah", "batt_eta_min", "batt_eta_soc",
+        "eps_runtime_min", "eps_usable_kwh", "conv_eff", "voltage_spread_v",
         "pv_total", "pv1_voltage", "pv1_current", "pv1_power",
-        "pv2_voltage", "pv2_current", "pv2_power",
-        "grid_power", "grid_voltage", "grid_voltage_l2", "grid_voltage_l3",
+        "pv2_voltage", "pv2_current", "pv2_power", "pv_insulation",
+        "grid_power", "grid_power_l1", "grid_power_l2", "grid_power_l3", "phase_imbalance_w",
+        "grid_voltage", "grid_voltage_l2", "grid_voltage_l3",
         "grid_current_l1", "grid_current_l2", "grid_current_l3", "grid_freq",
         "load_power", "inverter_power", "inverter_self_w", "self_sufficiency",
+        "fault_id", "fault_count",
         "batt_power", "batt_voltage", "batt_current", "batt_soc", "batt_soh", "batt_temp", "batt_cycles",
         "batt2_power", "batt2_voltage", "batt2_current", "batt2_soc", "batt2_soh", "batt2_temp", "batt2_cycles",
         "today_gen", "today_use", "today_imp", "today_exp", "today_chg", "today_dis",
@@ -726,6 +761,27 @@ TEST(Integration, StateJsonSuppliesEveryWebUiField) {
     EXPECT_NE(wire.find("\"grid_current_l1\":12.34"), std::string::npos);
     EXPECT_NE(wire.find("\"grid_current_l2\":5.67"),  std::string::npos);
     EXPECT_NE(wire.find("\"grid_current_l3\":8.90"),  std::string::npos);
+    EXPECT_EQ(doc["grid_power_l1"].as<int32_t>(), -1400);
+    EXPECT_EQ(doc["grid_power_l2"].as<int32_t>(),  -300);
+    EXPECT_EQ(doc["grid_power_l3"].as<int32_t>(),  -200);
+    EXPECT_EQ(doc["phase_imbalance_w"].as<int32_t>(), 1200);
+    EXPECT_NE(wire.find("\"voltage_spread_v\":2.5"), std::string::npos);
+    EXPECT_NE(wire.find("\"conv_eff\":95.2"), std::string::npos);
+    EXPECT_EQ(doc["pv_insulation"].as<uint16_t>(), 1250u);
+    EXPECT_EQ(doc["fault_id"].as<uint16_t>(), 42u);
+    EXPECT_EQ(doc["fault_count"].as<uint8_t>(), 1u);
+    EXPECT_EQ(doc["eps_runtime_min"].as<int>(), 300);   // (60-10)% of 15 kWh = 7.5 kWh / 1.5 kW = 300 min
+    EXPECT_NE(wire.find("\"eps_usable_kwh\":7.5"), std::string::npos);
+
+    // Older firmware rejecting 40-reg SYS block (0x0404..0x042B) falls back to 23-reg SYS block cleanly
+    FakeInverterBus::reset();
+    FakeInverterBus::rejectSysExt = true;
+    FakeInverterBus::faultWord2   = (uint16_t)(1u << 9);
+    Inverter invFallback(mb);
+    for (int i = 0; i < 8; i++) invFallback.pollStep();
+    EXPECT_FALSE(invFallback.hasError());
+    EXPECT_EQ(invFallback.data().faultId, 42u);
+    EXPECT_EQ(invFallback.data().pvInsulationKohm, 0u);
 }
 
 TEST(Integration, AutoBatteryCapacityFromInverterDrivesEta) {

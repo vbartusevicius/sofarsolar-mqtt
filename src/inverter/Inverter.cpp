@@ -52,10 +52,15 @@ bool Inverter::readGridBlock() {
     _data.gridVoltage   = r.u16(REG_GRID_VOLTAGE) / 10.0f;
     _data.gridVoltageL2 = r.u16(REG_GRID_V_L2)    / 10.0f;
     _data.gridVoltageL3 = r.u16(REG_GRID_V_L3)    / 10.0f;
-    _data.gridCurrentL1 = r.u16(REG_GRID_I_L1)    / 100.0f;
-    _data.gridCurrentL2 = r.u16(REG_GRID_I_L2)    / 100.0f;
-    _data.gridCurrentL3 = r.u16(REG_GRID_I_L3)    / 100.0f;
-    _data.loadPower     = r.s16(REG_LOAD_POWER)   * 10L;
+    _data.gridCurrentL1   = r.u16(REG_GRID_I_L1)    / 100.0f;
+    _data.gridCurrentL2   = r.u16(REG_GRID_I_L2)    / 100.0f;
+    _data.gridCurrentL3   = r.u16(REG_GRID_I_L3)    / 100.0f;
+    _data.gridPowerL1     = r.s16(REG_GRID_P_L1)    * 10L;
+    _data.gridPowerL2     = r.s16(REG_GRID_P_L2)    * 10L;
+    _data.gridPowerL3     = r.s16(REG_GRID_P_L3)    * 10L;
+    _data.phaseImbalanceW = computePhaseImbalanceW(_data.gridPowerL1, _data.gridPowerL2, _data.gridPowerL3);
+    _data.voltageSpreadV  = computeVoltageSpreadV(_data.gridVoltage, _data.gridVoltageL2, _data.gridVoltageL3);
+    _data.loadPower       = r.s16(REG_LOAD_POWER)   * 10L;
     _data.sampleSeq++;
     if (_data.sampleSeq == 0) _data.sampleSeq = 1;
     return true;
@@ -101,13 +106,29 @@ bool Inverter::readBattBlock() {
 }
 
 bool Inverter::readSysBlock() {
-    uint8_t sys[REG_SYS_COUNT * 2], sz = 0;
-    if (!readBlock(REG_SYS_START, REG_SYS_COUNT, sys, sz) || sz < sizeof(sys))
-        return false;
+    uint8_t sys[REG_SYS_EXT_COUNT * 2], sz = 0;
+    bool hasExt = false;
+    if (_sysExtSupported &&
+        readBlock(REG_SYS_START, REG_SYS_EXT_COUNT, sys, sz) &&
+        sz >= REG_SYS_EXT_COUNT * 2) {
+        hasExt = true;
+    } else {
+        sz = 0;
+        if (!readBlock(REG_SYS_START, REG_SYS_COUNT, sys, sz) ||
+            sz < REG_SYS_COUNT * 2) {
+            return false;
+        }
+        _sysExtSupported = false;
+    }
     RegView r{sys, REG_SYS_START};
     _data.runState     = r.u16(REG_RUNSTATE);
     _data.inverterTemp = r.s16(REG_INV_TEMP);
     _data.heatsinkTemp = r.s16(REG_HS_TEMP);
+    uint16_t faults[REG_FAULT_COUNT];
+    for (uint8_t i = 0; i < REG_FAULT_COUNT; i++)
+        faults[i] = r.u16((uint16_t)(REG_FAULT_START + i));
+    _data.faultId = decodeActiveFaults(faults, REG_FAULT_COUNT, _data.faultCount);
+    _data.pvInsulationKohm = hasExt ? r.u16(REG_INSULATION_K) : 0;
     return true;
 }
 
@@ -160,6 +181,7 @@ bool Inverter::track(InverterBlock b, bool ok) {
 // Cooperative 1-block-per-tick state machine: keeps each scheduler tick under
 // ~60 ms instead of blocking the loop across 4-8 back-to-back Modbus frames.
 bool Inverter::pollStep() {
+    bool recovered = false;
     if (_error) {
         if (!track(BLOCK_WORKMODE, readWorkModeBlock())) {
             _data.valid = false;
@@ -169,9 +191,10 @@ bool Inverter::pollStep() {
         _cmdCacheValid = false;   // re-assert passive range after link drop / reboot
         _pollStep      = POLL_GRID;
         _slowCycle     = inverterSlowPollDue(true, _slowTick, SLOW_POLL_DIV);
+        recovered      = true;
     }
 
-    if (_pollStep == POLL_GRID) {
+    if (!recovered && _pollStep == POLL_GRID) {
         _slowCycle = inverterSlowPollDue(false, _slowTick, SLOW_POLL_DIV);
     }
 

@@ -17,13 +17,17 @@ enum InverterBlock : uint8_t {
 
 struct InverterData {
     // System
-    uint16_t runState      = 0;
-    int16_t  inverterTemp  = 0;      // °C
-    int16_t  heatsinkTemp  = 0;      // °C
+    uint16_t runState          = 0;
+    int16_t  inverterTemp      = 0;      // °C
+    int16_t  heatsinkTemp      = 0;      // °C
+    uint16_t pvInsulationKohm  = 0;      // kΩ (0x042B, 0 = unavailable)
+    uint16_t faultId           = 0;      // 0 = OK, 1..192 = first active Sofar IDxxx
+    uint8_t  faultCount        = 0;      // total active fault bits across 0x0405..0x0410
     // Grid
     float    gridFreq          = 0;      // Hz
     int32_t  inverterPower     = 0;      // W
     int32_t  inverterSelfPower = 0;      // W  (self-consumption + conversion loss)
+    float    convEffPct        = 0;      // %  (live DC/AC efficiency; 0 when idle < 300 W)
     int32_t  gridPower         = 0;      // W  (+export / −import)
     float    gridVoltage       = 0;      // V  (L1)
     float    gridVoltageL2     = 0;      // V  (L2)
@@ -31,6 +35,11 @@ struct InverterData {
     float    gridCurrentL1     = 0;      // A  (L1)
     float    gridCurrentL2     = 0;      // A  (L2)
     float    gridCurrentL3     = 0;      // A  (L3)
+    int32_t  gridPowerL1       = 0;      // W  (L1 PCC meter, +export / −import)
+    int32_t  gridPowerL2       = 0;      // W  (L2 PCC meter)
+    int32_t  gridPowerL3       = 0;      // W  (L3 PCC meter)
+    int32_t  phaseImbalanceW   = 0;      // W  (max − min across L1..L3)
+    float    voltageSpreadV    = 0;      // V  (max − min across L1..L3)
     int32_t  loadPower         = 0;      // W
     // PV
     float    pv1Voltage    = 0;      // V

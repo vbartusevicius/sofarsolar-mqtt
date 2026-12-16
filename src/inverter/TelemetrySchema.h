@@ -14,6 +14,12 @@
     X("inverter_power",   inverterPower,     "Inverter Power",       "W",  "power",       "measurement") \
     X("inverter_self_w",  inverterSelfPower, "Inverter Self Power",  "W",  "power",       "measurement") \
     X("grid_power",       gridPower,         "Grid Power",           "W",  "power",       "measurement") \
+    X("grid_power_l1",    gridPowerL1,       "Grid Power L1",        "W",  "power",       "measurement") \
+    X("grid_power_l2",    gridPowerL2,       "Grid Power L2",        "W",  "power",       "measurement") \
+    X("grid_power_l3",    gridPowerL3,       "Grid Power L3",        "W",  "power",       "measurement") \
+    X("phase_imbalance_w",phaseImbalanceW,   "Phase Imbalance",      "W",  "power",       "measurement") \
+    X("pv_insulation",    pvInsulationKohm,  "PV Insulation",        "kΩ", nullptr,       "measurement") \
+    X("fault_id",         faultId,           "Inverter Fault ID",    "",   nullptr,       "measurement") \
     X("load_power",       loadPower,      "Load Power",           "W",  "power",       "measurement") \
     X("pv1_power",        pv1Power,       "PV1 Power",            "W",  "power",       "measurement") \
     X("pv2_power",        pv2Power,       "PV2 Power",            "W",  "power",       "measurement") \

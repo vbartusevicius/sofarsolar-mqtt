@@ -18,6 +18,57 @@ inline int32_t inverterComputeSelfPower(int32_t pvPower, int32_t batteryPower,
     return loss > 0 ? loss : 0;
 }
 
+// Live DC/AC power-stage conversion efficiency (%).
+// Returns 0 when total input power < 300 W (idle / low-load noise floor).
+inline float computeConversionEfficiencyPct(int32_t pvPower, int32_t batteryPower,
+                                            int32_t inverterPower)
+{
+    int32_t totalIn  = (pvPower > 0 ? pvPower : 0)
+                     + (batteryPower < 0 ? -batteryPower : 0)
+                     + (inverterPower < 0 ? -inverterPower : 0);
+    int32_t totalOut = (batteryPower > 0 ? batteryPower : 0)
+                     + (inverterPower > 0 ? inverterPower : 0);
+    if (totalIn < 300 || totalOut <= 0) return 0.0f;
+    float eff = (float)totalOut * 100.0f / (float)totalIn;
+    return eff > 100.0f ? 100.0f : eff;
+}
+
+inline int32_t computePhaseImbalanceW(int32_t l1, int32_t l2, int32_t l3) {
+    int32_t lo = l1 < l2 ? l1 : l2;
+    if (l3 < lo) lo = l3;
+    int32_t hi = l1 > l2 ? l1 : l2;
+    if (l3 > hi) hi = l3;
+    return hi - lo;
+}
+
+inline float computeVoltageSpreadV(float v1, float v2, float v3) {
+    if (v1 < 10.0f || v2 < 10.0f || v3 < 10.0f) return 0.0f;
+    float lo = v1 < v2 ? v1 : v2;
+    if (v3 < lo) lo = v3;
+    float hi = v1 > v2 ? v1 : v2;
+    if (v3 > hi) hi = v3;
+    return hi - lo;
+}
+
+// Scans Sofar fault bitfields (0x0405..0x0410 -> ID001..ID192).
+// Returns the lowest active fault ID (0 if healthy) and total set bits in count.
+inline uint16_t decodeActiveFaults(const uint16_t* regs, size_t n, uint8_t& count) {
+    uint16_t first = 0;
+    uint8_t  total = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint16_t w = regs[i];
+        if (w == 0) continue;
+        for (uint8_t b = 0; b < 16; b++) {
+            if (w & (uint16_t)(1u << b)) {
+                if (first == 0) first = (uint16_t)(i * 16 + b + 1);
+                if (total < 255) total++;
+            }
+        }
+    }
+    count = total;
+    return first;
+}
+
 // Share of today's consumption that was not imported from the grid.
 inline uint8_t selfSufficiencyPct(float todayUse, float todayImport) {
     if (todayUse <= 0.05f) return 100;
@@ -47,8 +98,9 @@ inline const char* workingModeName(uint16_t m) {
 // never computed from one fresh and two stale readings of a failed block.
 inline void inverterDeriveFast(InverterData& d) {
     if (!d.fresh()) return;
-    d.inverterSelfPower = inverterComputeSelfPower(d.pvPower, d.batteryPower,
-                                                   d.inverterPower);
+    int32_t effBattW    = d.batteryPower + (d.hasBatt2() ? d.batt2Power : 0);
+    d.inverterSelfPower = inverterComputeSelfPower(d.pvPower, effBattW, d.inverterPower);
+    d.convEffPct        = computeConversionEfficiencyPct(d.pvPower, effBattW, d.inverterPower);
 }
 
 inline void inverterDeriveEnergy(InverterData& d) {
@@ -119,6 +171,31 @@ inline BatteryEta computeBatteryEta(uint16_t soc, int32_t battPowerW,
         out.minutes = (int32_t)mins;
         return out;
     }
+    return out;
+}
+
+struct EpsBackup {
+    int32_t minutes   = -1;   // -1 = unavailable (unset capacity or load < 50 W)
+    float   usableKwh = 0.0f; // usable reserve above EPS floor (kWh)
+};
+
+// Estimated EPS off-grid backup duration at current home load, reserving a
+// 10% bottom safety floor so runtime never overpromises 100% -> 0%.
+inline EpsBackup computeEpsBackup(uint16_t soc, int32_t loadPowerW,
+                                  uint32_t capacityWh, uint8_t floorPct = 10)
+{
+    EpsBackup out;
+    if (capacityWh == 0) return out;
+    uint16_t cur   = soc > 100 ? 100 : soc;
+    uint16_t avail = cur > floorPct ? (uint16_t)(cur - floorPct) : 0;
+    uint64_t wh    = ((uint64_t)avail * capacityWh) / 100ULL;
+    out.usableKwh  = (float)wh / 1000.0f;
+    if (loadPowerW < BATT_ETA_MIN_W) return out;
+    if (wh == 0) { out.minutes = 0; return out; }
+    uint64_t mins = (wh * 60ULL + (uint64_t)(loadPowerW / 2)) / (uint64_t)loadPowerW;
+    if (mins < 1) mins = 1;
+    if (mins > BATT_ETA_MAX_MIN) mins = BATT_ETA_MAX_MIN;
+    out.minutes = (int32_t)mins;
     return out;
 }
 

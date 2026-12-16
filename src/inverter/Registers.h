@@ -16,7 +16,8 @@
 #define FC_WRITE_MULTI    0x10
 
 #define REG_SYS_START      0x0404
-#define REG_SYS_COUNT      23       // 0x0404-0x041A
+#define REG_SYS_COUNT      23       // 0x0404-0x041A (core fallback)
+#define REG_SYS_EXT_COUNT  40       // 0x0404-0x042B (includes PV insulation 0x042B)
 #define REG_GRID_START     0x0484
 #define REG_GRID_COUNT     44       // 0x0484-0x04AF
 #define REG_PV_START       0x0584
@@ -29,18 +30,24 @@
 #define REG_ENERGY_COUNT   24       // 0x0684-0x069B
 // System
 #define REG_RUNSTATE       0x0404
+#define REG_FAULT_START    0x0405   // 12 × U16 bitfields (0x0405-0x0410 -> ID001..ID192)
+#define REG_FAULT_COUNT    12
 #define REG_INV_TEMP       0x0418   // S16 → °C
 #define REG_HS_TEMP        0x041A   // S16 → °C
+#define REG_INSULATION_K   0x042B   // U16 → kΩ (PV insulation resistance)
 // Grid
 #define REG_GRID_FREQ      0x0484   // U16 / 100 → Hz
 #define REG_INV_POWER      0x0485   // S16 × 10  → W
 #define REG_GRID_POWER     0x0488   // S16 × 10  → W  (+export / −import)
 #define REG_GRID_VOLTAGE   0x048D   // U16 / 10  → V  (L1)
-#define REG_GRID_I_L1      0x048E   // U16 / 100 → A  (L1)
+#define REG_GRID_I_L1      0x048E   // U16 / 100 → A  (L1 inverter AC)
+#define REG_GRID_P_L1      0x0493   // S16 × 10  → W  (L1 PCC grid meter)
 #define REG_GRID_V_L2      0x0498   // U16 / 10  → V  (L2)
-#define REG_GRID_I_L2      0x0499   // U16 / 100 → A  (L2)
+#define REG_GRID_I_L2      0x0499   // U16 / 100 → A  (L2 inverter AC)
+#define REG_GRID_P_L2      0x049E   // S16 × 10  → W  (L2 PCC grid meter)
 #define REG_GRID_V_L3      0x04A3   // U16 / 10  → V  (L3)
-#define REG_GRID_I_L3      0x04A4   // U16 / 100 → A  (L3)
+#define REG_GRID_I_L3      0x04A4   // U16 / 100 → A  (L3 inverter AC)
+#define REG_GRID_P_L3      0x04A9   // S16 × 10  → W  (L3 PCC grid meter)
 #define REG_LOAD_POWER     0x04AF   // S16 × 10  → W
 // PV
 #define REG_PV1_V          0x0584   // U16 / 10  → V
@@ -95,12 +102,14 @@
 #define REG_PASSIVE_TIMEOUT 0x1184  // U16 seconds, 0 = disabled (factory default)
 #define REG_PASSIVE_TMO_ACT 0x1185  // 0 = force standby, 1 = previous mode
 
-static_assert(REG_SYS_COUNT     <= MODBUS_MAX_READ_REGS, "SYS block exceeds frame");
+static_assert(REG_SYS_EXT_COUNT <= MODBUS_MAX_READ_REGS, "SYS ext block exceeds frame");
 static_assert(REG_GRID_COUNT    <= MODBUS_MAX_READ_REGS, "GRID block exceeds frame");
 static_assert(REG_BATT_COUNT    <= MODBUS_MAX_READ_REGS, "BATT block exceeds frame");
 static_assert(REG_ENERGY_COUNT  <= MODBUS_MAX_READ_REGS, "ENERGY block exceeds frame");
-static_assert(REG_LOAD_POWER < REG_GRID_START + REG_GRID_COUNT, "load power outside GRID block");
-static_assert(REG_HS_TEMP    < REG_SYS_START  + REG_SYS_COUNT,  "heatsink temp outside SYS block");
+static_assert(REG_LOAD_POWER    < REG_GRID_START + REG_GRID_COUNT,     "load power outside GRID block");
+static_assert(REG_GRID_P_L3     < REG_GRID_START + REG_GRID_COUNT,     "L3 PCC power outside GRID block");
+static_assert(REG_HS_TEMP       < REG_SYS_START  + REG_SYS_COUNT,      "heatsink temp outside SYS block");
+static_assert(REG_INSULATION_K  < REG_SYS_START  + REG_SYS_EXT_COUNT,  "insulation outside SYS ext block");
 static_assert(REG_BATT2_CYC  < REG_BATT_START + REG_BATT_COUNT, "batt2 cycles outside BATT block");
 static_assert(REG_DIS_TOTAL + 1 < REG_ENERGY_START + REG_ENERGY_COUNT, "energy counter outside block");
 
